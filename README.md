@@ -732,30 +732,33 @@ optional arguments:
     1 + 1     # Adding values <-- 5 spaces between the end of the statement and comment
 ```
 
->    with `spaces_before_comment="15, 20"`:
+>    With `spaces_before_comment="15, 20"`, YAPF counts columns starting at 1.
+>    The first two blocks align comments at columns 15 and 20, respectively.
+>    In the last block, the longest statement extends past both columns, so
+>    YAPF aligns the comments one space after that statement.
 
 ```python
-    1 + 1 # Adding values
-    two + two # More adding
+1 + 1 # Adding values
+two + two # More adding
 
-    longer_statement # This is a longer statement
-    short # This is a shorter statement
+longer_statement # This is a longer statement
+short # This is a shorter statement
 
-    a_very_long_statement_that_extends_beyond_the_final_column # Comment
-    short # This is a shorter statement
+a_very_long_statement_that_extends_beyond_the_final_column # Comment
+short # This is a shorter statement
 ```
 
->    will be formatted as:
+>    YAPF formats these blocks as follows.
 
 ```python
-    1 + 1          # Adding values <-- end of line comments in block aligned to col 15
-    two + two      # More adding
+1 + 1         # Adding values
+two + two     # More adding
 
-    longer_statement    # This is a longer statement <-- end of line comments in block aligned to col 20
-    short               # This is a shorter statement
+longer_statement   # This is a longer statement
+short              # This is a shorter statement
 
-    a_very_long_statement_that_extends_beyond_the_final_column  # Comment <-- the end of line comments are aligned based on the line length
-    short                                                       # This is a shorter statement
+a_very_long_statement_that_extends_beyond_the_final_column # Comment
+short                                                      # This is a shorter statement
 ```
 
 #### `SPLIT_ALL_COMMA_SEPARATED_VALUES`
