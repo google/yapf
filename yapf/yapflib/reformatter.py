@@ -438,104 +438,59 @@ class _StateNode(object):
         self.state, self.newline)
 
 
-# A tuple of (penalty, count) that is used to prioritize the BFS. In case of
-# equal penalties, we prefer states that were inserted first. During state
-# generation, we make sure that we insert states first that break the line as
-# late as possible.
-_OrderedPenalty = collections.namedtuple('OrderedPenalty', ['penalty', 'count'])
-
-# An item in the prioritized BFS search queue. The 'StateNode's 'state' has
-# the given '_OrderedPenalty'.
-_QueueItem = collections.namedtuple('QueueItem',
-                                    ['ordered_penalty', 'state_node'])
-
-
 def _AnalyzeSolutionSpace(initial_state):
-  """Analyze the entire solution space starting from initial_state.
+  """Find the least-penalty formatting of the remaining tokens.
 
-  This implements a variant of Dijkstra's algorithm on the graph that spans
-  the solution space (LineStates are the nodes). The algorithm tries to find
-  the shortest path (the one with the lowest penalty) from 'initial_state' to
-  the state where all tokens are placed.
-
-  Arguments:
-    initial_state: (format_decision_state.FormatDecisionState) The initial state
-      to start the search from.
-
-  Returns:
-    True if a formatting solution was found. False otherwise.
+  Use a FIFO per penalty to keep the original stable insertion order without
+  putting every state into the heap. The heap holds each live penalty once.
   """
-  count = 0
   seen = set()
-  p_queue = []
-
-  # Insert start element.
-  node = _StateNode(initial_state, False, None)
-  heapq.heappush(p_queue, _QueueItem(_OrderedPenalty(0, count), node))
-
-  count += 1
+  first = _StateNode(initial_state, False, None)
+  by_penalty = {0: collections.deque([first])}
+  p_queue = [0]
+  count = 1
   while p_queue:
-    item = p_queue[0]
-    penalty = item.ordered_penalty.penalty
-    node = item.state_node
-    if not node.state.next_token:
-      break
-    heapq.heappop(p_queue)
+    penalty = p_queue[0]
+    bucket = by_penalty[penalty]
+    if not bucket:
+      heapq.heappop(p_queue)
+      del by_penalty[penalty]
+      continue
+    node = bucket.popleft()
+
+    state = node.state
+    if not state.next_token:
+      _ReconstructPath(initial_state, node)
+      return True
 
     if count > 10000:
-      node.state.ignore_stack_for_comparison = True
-
-    # Unconditionally add the state and check if it was present to avoid having
-    # to hash it twice in the common case (state hashing is expensive).
+      state.ignore_stack_for_comparison = True
     before_seen_count = len(seen)
-    seen.add(node.state)
-    # If seen didn't change size, the state was already present.
+    seen.add(state)
     if before_seen_count == len(seen):
       continue
 
-    # FIXME(morbo): Add a 'decision' element?
+    must_split = state.MustSplit()
+    if not must_split:
+      _EnqueueByPenalty(penalty, node, False, must_split, p_queue, by_penalty)
+      count += 1
+    if state.CanSplit(must_split):
+      _EnqueueByPenalty(penalty, node, True, must_split, p_queue, by_penalty)
+      count += 1
 
-    count = _AddNextStateToQueue(penalty, node, False, count, p_queue)
-    count = _AddNextStateToQueue(penalty, node, True, count, p_queue)
-
-  if not p_queue:
-    # We weren't able to find a solution. Do nothing.
-    return False
-
-  _ReconstructPath(initial_state, heapq.heappop(p_queue).state_node)
-  return True
+  return False
 
 
-def _AddNextStateToQueue(penalty, previous_node, newline, count, p_queue):
-  """Add the following state to the analysis queue.
-
-  Assume the current state is 'previous_node' and has been reached with a
-  penalty of 'penalty'. Insert a line break if 'newline' is True.
-
-  Arguments:
-    penalty: (int) The penalty associated with the path up to this point.
-    previous_node: (_StateNode) The last _StateNode inserted into the priority
-      queue.
-    newline: (bool) Add a newline if True.
-    count: (int) The number of elements in the queue.
-    p_queue: (heapq) The priority queue representing the solution space.
-
-  Returns:
-    The updated number of elements in the queue.
-  """
-  must_split = previous_node.state.MustSplit()
-  if newline and not previous_node.state.CanSplit(must_split):
-    # Don't add a newline if the token cannot be split.
-    return count
-  if not newline and must_split:
-    # Don't add a token we must split but where we aren't splitting.
-    return count
-
-  node = _StateNode(previous_node.state, newline, previous_node)
+def _EnqueueByPenalty(penalty, previous, newline, must_split, heap, by_penalty):
+  node = _StateNode(previous.state, newline, previous)
   penalty += node.state.AddTokenToState(
       newline=newline, dry_run=True, must_split=must_split)
-  heapq.heappush(p_queue, _QueueItem(_OrderedPenalty(penalty, count), node))
-  return count + 1
+  bucket = by_penalty.get(penalty)
+  if bucket is None:
+    by_penalty[penalty] = collections.deque([node])
+    heapq.heappush(heap, penalty)
+  else:
+    bucket.append(node)
 
 
 def _ReconstructPath(initial_state, current):

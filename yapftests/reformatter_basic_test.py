@@ -3340,5 +3340,43 @@ xxxxxxxxxxx, yyyyyyyyyyyy, vvvvvvvvv)
     self.assertCodeEqual(expected, reformatter.Reformat(llines))
 
 
+  def testEqualPenaltiesPreserveInsertionOrder(self):
+    class State:
+
+      def __init__(self, position=0):
+        self.position = position
+        self.next_token = position < 4
+        self.path = []
+
+      def Clone(self):
+        return State(self.position)
+
+      def __hash__(self):
+        return hash(self.position)
+
+      def __eq__(self, other):
+        return self.position == other.position
+
+      def MustSplit(self):
+        return False
+
+      def CanSplit(self, must_split):
+        return self.position == 0
+
+      def AddTokenToState(self, newline, dry_run, must_split=False):
+        edges = {(0, False): 1, (0, True): 2, (1, False): 3,
+                 (2, False): 4, (3, False): 4}
+        self.position = edges[self.position, newline]
+        self.next_token = self.position < 4
+        if not dry_run:
+          self.path.append(newline)
+        return 0
+
+    initial = State()
+    self.assertTrue(reformatter._AnalyzeSolutionSpace(initial))
+    # State 2 completes first, although state 1 was originally enqueued first.
+    self.assertEqual(initial.path, [True, False])
+
+
 if __name__ == '__main__':
   unittest.main()
