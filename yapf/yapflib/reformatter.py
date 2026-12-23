@@ -166,7 +166,10 @@ def _RetainVerticalSpacingBeforeComments(line):
   prev_token = None
   for tok in line.tokens:
     if tok.is_comment and prev_token:
-      if tok.lineno - tok.value.count('\n') - prev_token.lineno > 1:
+      prev_lineno = prev_token.lineno
+      if prev_token.is_string:
+        prev_lineno += prev_token.value.count('\n')
+      if tok.lineno - tok.value.count('\n') - prev_lineno > 1:
         tok.AdjustNewlinesBefore(ONE_BLANK_LINE)
 
     prev_token = tok

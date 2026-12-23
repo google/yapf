@@ -40,6 +40,17 @@ class TestsForPEP8Style(yapf_test_helper.YAPFTest):
     llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
     self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
 
+  def testTrailingCommentAfterMultilineString(self):
+    code = textwrap.dedent("""\
+        if True:
+            '''
+            Flabbergast
+            '''  # Really!?
+            pass
+    """)
+    llines = yapf_test_helper.ParseAndUnwrap(code)
+    self.assertCodeEqual(code, reformatter.Reformat(llines))
+
   def testSingleLineIfStatements(self):
     code = textwrap.dedent("""\
         if True: a = 42
