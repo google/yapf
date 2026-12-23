@@ -69,6 +69,28 @@ class FormatFileTest(yapf_test_helper.YAPFTest):
   def tearDown(self):  # pylint: disable=g-missing-super-call
     shutil.rmtree(self.test_tmpdir)
 
+  def testFormatFilePreservesUnicodeSeparatorsInStrings(self):
+    for newline in ('\n', '\r\n', '\r'):
+      with self.subTest(newline=newline):
+        literal = "'a\x1cb\x85c\u2028d\u2029e'"
+        source = 'value=' + literal + newline
+        with utils.TempFileContents(self.test_tmpdir, source) as filepath:
+          formatted, _, _ = yapf_api.FormatFile(filepath, style_config='pep8')
+          self.assertEqual('value = ' + literal + newline, formatted)
+          diff, _, _ = yapf_api.FormatFile(
+              filepath, style_config='pep8', print_diff=True)
+          self.assertIn(
+              newline.join([
+                  '@@ -1 +1 @@', '-value=' + literal, '+value = ' + literal, ''
+              ]), diff)
+
+  def testFormatFilePreservesLatin1SeparatorWithCarriageReturns(self):
+    source = '# coding: latin-1\rvalue="a\x85b"\r'
+    with utils.TempFileContents(
+        self.test_tmpdir, source, encoding='latin-1') as filepath:
+      formatted, _, _ = yapf_api.FormatFile(filepath, style_config='pep8')
+      self.assertEqual('# coding: latin-1\rvalue = "a\x85b"\r', formatted)
+
   def testFormatFile(self):
     unformatted_code = textwrap.dedent("""\
         if True:

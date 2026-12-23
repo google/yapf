@@ -31,8 +31,8 @@ These APIs have some common arguments:
     diff that turns the formatted source into reformatter source.
 """
 
-import codecs
 import difflib
+import io
 import re
 
 from yapf.pyparser import pyparser
@@ -233,8 +233,9 @@ def ReadFile(filename, logger=None):
   try:
     encoding = file_resources.FileEncoding(filename)
 
-    # Preserves line endings.
-    with codecs.open(filename, mode='r', encoding=encoding) as fd:
+    # Preserve physical line endings without splitting on Unicode separators
+    # inside string literals, as codecs.open().readlines() would.
+    with open(filename, encoding=encoding, newline='') as fd:
       lines = fd.readlines()
 
     line_ending = file_resources.LineEnding(lines)
@@ -331,8 +332,13 @@ def _GetUnifiedDiff(before, after, filename='code'):
   Returns:
     The unified diff text.
   """
-  before = before.splitlines()
-  after = after.splitlines()
+
+  def PhysicalLines(source):
+    # splitlines() also splits on Unicode separators inside string literals.
+    return [line.rstrip('\n') for line in io.StringIO(source, newline=None)]
+
+  before = PhysicalLines(before)
+  after = PhysicalLines(after)
   return '\n'.join(
       difflib.unified_diff(
           before,
