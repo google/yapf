@@ -19,6 +19,7 @@ querying.
 
 import codecs
 import fnmatch
+import io
 import os
 import re
 import sys
@@ -282,4 +283,16 @@ def IsPythonFile(filename):
 def FileEncoding(filename):
   """Return the file's encoding."""
   with open(filename, 'rb') as fd:
-    return detect_encoding(fd.readline)[0]
+    try:
+      return detect_encoding(fd.readline)[0]
+    except SyntaxError:
+      # Binary readline can include non-UTF-8 source bytes after a CR-only
+      # encoding declaration. Retry with physical lines for the first two rows.
+      fd.seek(0)
+      data = fd.readline() + fd.readline()
+      data = data.replace(b'\r\n', b'\n')
+      if b'\r' not in data:
+        raise
+      header = io.BytesIO(data.replace(b'\r', b'\n'))
+      header.name = fd.name
+      return detect_encoding(header.readline)[0]

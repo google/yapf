@@ -31,7 +31,6 @@ These APIs have some common arguments:
     diff that turns the formatted source into reformatter source.
 """
 
-import codecs
 import difflib
 import re
 
@@ -233,8 +232,9 @@ def ReadFile(filename, logger=None):
   try:
     encoding = file_resources.FileEncoding(filename)
 
-    # Preserves line endings.
-    with codecs.open(filename, mode='r', encoding=encoding) as fd:
+    # Preserve physical line endings without splitting on Unicode separators
+    # inside string literals, as codecs.open().readlines() would.
+    with open(filename, encoding=encoding, newline='') as fd:
       lines = fd.readlines()
 
     line_ending = file_resources.LineEnding(lines)
