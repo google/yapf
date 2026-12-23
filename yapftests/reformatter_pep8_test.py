@@ -718,6 +718,20 @@ class TestsForSpacesInsideBrackets(yapf_test_helper.YAPFTest):
       string_idx = "mystring"[3]
   """)
 
+  def testSpaceInsideEmptyBrackets(self):
+    code = 'def f():\n    return g([], {}, (), h())\n'
+    for space_inside_brackets, expected in [
+        (False, 'def f( ):\n    return g([ ], { }, ( ), h( ))\n'),
+        (True, 'def f( ):\n    return g( [ ], { }, ( ), h( ) )\n'),
+    ]:
+      with self.subTest(space_inside_brackets=space_inside_brackets):
+        config = style.CreatePEP8Style()
+        config['SPACE_INSIDE_EMPTY_BRACKETS'] = True
+        config['SPACE_INSIDE_BRACKETS'] = space_inside_brackets
+        style.SetGlobalStyle(config)
+        llines = yapf_test_helper.ParseAndUnwrap(code)
+        self.assertCodeEqual(expected, reformatter.Reformat(llines))
+
   def testEnabled(self):
     style.SetGlobalStyle(
         style.CreateStyleFromConfig('{space_inside_brackets: True}'))
