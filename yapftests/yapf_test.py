@@ -77,6 +77,12 @@ class FormatFileTest(yapf_test_helper.YAPFTest):
         with utils.TempFileContents(self.test_tmpdir, source) as filepath:
           formatted, _, _ = yapf_api.FormatFile(filepath, style_config='pep8')
           self.assertEqual('value = ' + literal + newline, formatted)
+          diff, _, _ = yapf_api.FormatFile(
+              filepath, style_config='pep8', print_diff=True)
+          self.assertIn(
+              newline.join([
+                  '@@ -1 +1 @@', '-value=' + literal, '+value = ' + literal, ''
+              ]), diff)
 
   def testFormatFilePreservesLatin1SeparatorWithCarriageReturns(self):
     source = '# coding: latin-1\rvalue="a\x85b"\r'

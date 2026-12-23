@@ -32,6 +32,7 @@ These APIs have some common arguments:
 """
 
 import difflib
+import io
 import re
 
 from yapf.pyparser import pyparser
@@ -331,8 +332,13 @@ def _GetUnifiedDiff(before, after, filename='code'):
   Returns:
     The unified diff text.
   """
-  before = before.splitlines()
-  after = after.splitlines()
+
+  def PhysicalLines(source):
+    # splitlines() also splits on Unicode separators inside string literals.
+    return [line.rstrip('\n') for line in io.StringIO(source, newline=None)]
+
+  before = PhysicalLines(before)
+  after = PhysicalLines(after)
   return '\n'.join(
       difflib.unified_diff(
           before,
