@@ -794,8 +794,13 @@ class FormatDecisionState(object):
       if newline:
         top_of_stack.has_interior_split = True
 
-    if (subtypes.COMP_EXPR in current.subtypes and
-        subtypes.COMP_EXPR not in previous.subtypes):
+    if style.Get('SPLIT_COMPLEX_COMPREHENSION'):
+      starts_comprehension = subtypes.COMP_EXPR_START in current.subtypes
+    else:
+      starts_comprehension = (
+          subtypes.COMP_EXPR in current.subtypes and
+          subtypes.COMP_EXPR not in previous.subtypes)
+    if starts_comprehension:
       self.comp_stack.append(object_state.ComprehensionState(current))
       return penalty
 

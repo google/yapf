@@ -181,7 +181,7 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
         [
             ('return', {subtypes.NONE}),
             ('{', {subtypes.NONE}),
-            ('s', {subtypes.COMP_EXPR}),
+            ('s', {subtypes.COMP_EXPR, subtypes.COMP_EXPR_START}),
             ('.', {subtypes.COMP_EXPR}),
             ('lower', {subtypes.COMP_EXPR}),
             ('(', {subtypes.COMP_EXPR}),
@@ -218,7 +218,7 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
         [
             ('return', {subtypes.NONE}),
             ('{', {subtypes.NONE}),
-            ('s', {subtypes.COMP_EXPR}),
+            ('s', {subtypes.COMP_EXPR, subtypes.COMP_EXPR_START}),
             ('+', {subtypes.BINARY_OPERATOR, subtypes.COMP_EXPR}),
             ('s', {subtypes.COMP_EXPR}),
             ('.', {subtypes.COMP_EXPR}),
@@ -257,7 +257,7 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
         [
             ('return', {subtypes.NONE}),
             ('{', {subtypes.NONE}),
-            ('c', {subtypes.COMP_EXPR}),
+            ('c', {subtypes.COMP_EXPR, subtypes.COMP_EXPR_START}),
             ('.', {subtypes.COMP_EXPR}),
             ('lower', {subtypes.COMP_EXPR}),
             ('(', {subtypes.COMP_EXPR}),
@@ -337,7 +337,7 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
             ('{', {subtypes.NONE}),
             ('s', {
                 subtypes.DICTIONARY_KEY, subtypes.DICTIONARY_KEY_PART,
-                subtypes.COMP_EXPR
+                subtypes.COMP_EXPR, subtypes.COMP_EXPR_START
             }),
             (':', {subtypes.COMP_EXPR}),
             ('s', {subtypes.DICTIONARY_VALUE, subtypes.COMP_EXPR}),
@@ -379,7 +379,7 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
             ('{', {subtypes.NONE}),
             ('c', {
                 subtypes.DICTIONARY_KEY, subtypes.DICTIONARY_KEY_PART,
-                subtypes.COMP_EXPR
+                subtypes.COMP_EXPR, subtypes.COMP_EXPR_START
             }),
             (':', {subtypes.COMP_EXPR}),
             ('c', {subtypes.DICTIONARY_VALUE, subtypes.COMP_EXPR}),
