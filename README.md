@@ -409,6 +409,12 @@ optional arguments:
     f = 1 + 2 + 3 + 4
 ```
 
+#### `BLANK_LINES_AFTER_FUNCTION_DOCSTRING`
+
+>    Sets the number of blank lines between a function or method docstring
+>    and the next line in its body. Use `0` to remove the gap or `1` to insert
+>    one blank line. Negative values (default `-1`) keep the existing rules.
+
 #### `BLANK_LINES_AROUND_TOP_LEVEL_DEFINITION`
 
 >    Sets the number of desired blank lines surrounding top-level function and

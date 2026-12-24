@@ -650,6 +650,15 @@ def _CalculateNumberOfNewlines(first_token, indent_depth, prev_line,
           'BLANK_LINES_BETWEEN_TOP_LEVEL_IMPORTS_AND_VARIABLES')
 
   prev_last_token = prev_line.last
+  previous = (
+      prev_last_token.previous_token
+      if prev_last_token.is_comment else prev_last_token)
+  if (previous and previous.is_docstring and prev_line.depth == indent_depth):
+    count = style.Get('BLANK_LINES_AFTER_FUNCTION_DOCSTRING')
+    if count >= 0 and _IsFunctionDocstring(previous):
+      first_token.newlines = None
+      return 1 + count
+
   if prev_last_token.is_docstring:
     if (not indent_depth and first_token.value in {'class', 'def', 'async'}):
       # Separate a class or function from the module-level docstring with
@@ -761,6 +770,18 @@ def _SingleOrMergedLines(lines):
       yield lines[index]
       index += 1
       last_was_merged = False
+
+
+def _IsFunctionDocstring(token):
+  """Check that the string starts the body of a function or method."""
+  # Byte strings and formatted strings cannot be Python docstrings.
+  if not token.value.lstrip('rRuU').startswith(("'", '"')):
+    return False
+  statement = token.node.parent
+  return (pytree_utils.NodeName(statement) == 'simple_stmt' and
+          statement.prev_sibling is not None and
+          pytree_utils.NodeName(statement.prev_sibling) == 'INDENT' and
+          pytree_utils.NodeName(statement.parent.parent) == 'funcdef')
 
 
 def _NoBlankLinesBeforeCurrentToken(text, cur_token, prev_token):
