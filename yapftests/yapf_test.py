@@ -60,6 +60,14 @@ class FormatCodeTest(yapf_test_helper.YAPFTest):
     """)
     self._Check(unformatted_code, expected_formatted_code)
 
+  def testSpaceInsideEmptyBracketsWithLineRange(self):
+    self.addCleanup(style.SetGlobalStyle, style.CreateStyleFromConfig(None))
+    formatted_code, _ = yapf_api.FormatCode(
+        'x = f([], {})\ny = g()\n',
+        style_config='{space_inside_empty_brackets: true}',
+        lines=[(2, 2)])
+    self.assertCodeEqual('x = f([], {})\ny = g( )\n', formatted_code)
+
 
 class FormatFileTest(yapf_test_helper.YAPFTest):
 
