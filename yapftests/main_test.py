@@ -14,6 +14,8 @@
 # limitations under the License.
 """Tests for yapf.__init__.main."""
 
+import os
+import subprocess
 import sys
 import unittest
 from contextlib import contextmanager
@@ -70,7 +72,7 @@ def patched_input(code):
   """Monkey patch code as though it were coming from stdin."""
 
   def lines():
-    for line in code.splitlines():
+    for line in code.splitlines(keepends=True):
       yield line
     raise EOFError()
 
@@ -128,6 +130,60 @@ class MainTest(yapf_test_helper.YAPFTest):
       with captured_output() as (_, _):
         with self.assertRaisesRegex(yapf.errors.YapfError, 'unexpected indent'):
           yapf.main([])
+
+  def testBufferedStdinAfterHeader(self):
+    wrapper = ('import sys, yapf; '
+               'assert sys.stdin.readline() == "header\\n"; '
+               'assert yapf.main(["yapf", "--style=pep8"]) == 0; '
+               'assert not sys.stdin.closed')
+    result = subprocess.run([sys.executable, '-c', wrapper],
+                            input=b'header\nx=1\ny=2\n',
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            timeout=10)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(result.stdout, b'x = 1\ny = 2\n')
+
+  def testBufferedStdinWithCallerEncoding(self):
+    wrapper = ('import sys, yapf; '
+               'assert sys.stdin.readline() == "header\\n"; '
+               'assert yapf.main(["yapf", "--style=pep8"]) == 0; '
+               'assert not sys.stdin.closed; '
+               'assert sys.stdin.encoding in ("iso8859-1", "latin-1")')
+    env = dict(os.environ, PYTHONIOENCODING='latin-1')
+    result = subprocess.run([sys.executable, '-c', wrapper],
+                            input="header\ntext='é'\n".encode('latin-1'),
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            env=env,
+                            timeout=10)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(result.stdout, "text = 'é'\n".encode('utf-8'))
+
+  def testStdinCliUsesUtf8(self):
+    env = dict(os.environ, PYTHONIOENCODING='ascii:strict')
+    result = subprocess.run([sys.executable, '-m', 'yapf', '--style=pep8'],
+                            input="text='é'\n".encode('utf-8'),
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            env=env,
+                            timeout=10)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(result.stdout, "text = 'é'\n".encode('utf-8'))
+
+  def testStdinCliEmptyAndTrailingWhitespace(self):
+    for source, expected in ((b'', b'\n'), (b'x=1', b'x = 1\n'),
+                             (b'\xef\xbb\xbfx=1\r\ny=2\r\n', b'x = 1\ny = 2\n'),
+                             (b'x="""line  \nnext"""\n',
+                              b'x = """line  \nnext"""\n')):
+      with self.subTest(source=source):
+        result = subprocess.run([sys.executable, '-m', 'yapf', '--style=pep8'],
+                                input=source,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE,
+                                timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, expected)
 
   def testHelp(self):
     with captured_output() as (out, _):
