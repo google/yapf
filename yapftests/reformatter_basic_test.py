@@ -2639,6 +2639,45 @@ xxxxxxxxxxx, yyyyyyyyyyyy, vvvvvvvvv)
     llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
     self.assertCodeEqual(expected_code, reformatter.Reformat(llines))
 
+  def testBlankLinesAfterFunctionDocstring(self):
+    try:
+      for count in (0, 1, 2):
+        style.SetGlobalStyle(
+            style.CreateStyleFromConfig(
+                '{blank_lines_after_function_docstring: %d}' % count))
+        for header in ('def f():\n', 'async def f():\n'):
+          prefix = header + '  """Summary."""\n'
+          expected = prefix + '\n' * count + '  pass\n'
+          for source in (prefix + '\n  pass\n', expected):
+            self.assertCodeEqual(
+                expected,
+                reformatter.Reformat(yapf_test_helper.ParseAndUnwrap(source)))
+
+      for literal in ('("doc")', '"one" "two"', '(u"one"\n   r"two")'):
+        prefix = 'def f():\n  ' + literal + '\n'
+        self.assertCodeEqual(
+            prefix + '\n\n  pass\n',
+            reformatter.Reformat(
+                yapf_test_helper.ParseAndUnwrap(prefix + '  pass\n')))
+
+      for literal in ('b"bytes"', 'f"formatted"', '("one",)', '("one" + "two")',
+                      '()', '"one" f"two"'):
+        source = 'def f():\n  ' + literal + '\n  pass\n'
+        self.assertCodeEqual(
+            source,
+            reformatter.Reformat(yapf_test_helper.ParseAndUnwrap(source)))
+
+      # Only the first statement of a function or method is its docstring.
+      source = (
+          'class A:\n  """Class."""\n  x = 1\n\n  def f(self):\n'
+          '    """Method."""  # note\n    x = 1\n    "other"\n    return x\n')
+      expected = source.replace('# note\n', '# note\n\n\n')
+      self.assertCodeEqual(
+          expected,
+          reformatter.Reformat(yapf_test_helper.ParseAndUnwrap(source)))
+    finally:
+      style.SetGlobalStyle(style.CreateYapfStyle())
+
   def testBlankLineBeforeClassDocstring(self):
     unformatted_code = textwrap.dedent('''\
         class A:

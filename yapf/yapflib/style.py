@@ -115,6 +115,10 @@ _STYLE_HELP = dict(
           def method():
             pass
     """),
+    BLANK_LINES_AFTER_FUNCTION_DOCSTRING=textwrap.dedent("""\
+      Number of blank lines after a function or method docstring. A negative
+      value (the default) keeps the existing formatting rules.
+    """),
     BLANK_LINES_AROUND_TOP_LEVEL_DEFINITION=textwrap.dedent("""\
       Number of blank lines surrounding top-level function and class
       definitions.
@@ -485,6 +489,7 @@ def CreatePEP8Style():
       BLANK_LINE_BEFORE_CLASS_DOCSTRING=False,
       BLANK_LINE_BEFORE_MODULE_DOCSTRING=False,
       BLANK_LINE_BEFORE_NESTED_CLASS_OR_DEF=True,
+      BLANK_LINES_AFTER_FUNCTION_DOCSTRING=-1,
       BLANK_LINES_AROUND_TOP_LEVEL_DEFINITION=2,
       BLANK_LINES_BETWEEN_TOP_LEVEL_IMPORTS_AND_VARIABLES=1,
       COALESCE_BRACKETS=False,
@@ -674,6 +679,7 @@ _STYLE_OPTION_VALUE_CONVERTER = dict(
     BLANK_LINE_BEFORE_CLASS_DOCSTRING=_BoolConverter,
     BLANK_LINE_BEFORE_MODULE_DOCSTRING=_BoolConverter,
     BLANK_LINE_BEFORE_NESTED_CLASS_OR_DEF=_BoolConverter,
+    BLANK_LINES_AFTER_FUNCTION_DOCSTRING=int,
     BLANK_LINES_AROUND_TOP_LEVEL_DEFINITION=int,
     BLANK_LINES_BETWEEN_TOP_LEVEL_IMPORTS_AND_VARIABLES=int,
     COALESCE_BRACKETS=_BoolConverter,
