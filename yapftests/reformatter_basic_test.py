@@ -2644,8 +2644,7 @@ xxxxxxxxxxx, yyyyyyyyyyyy, vvvvvvvvv)
       for count in (0, 1, 2):
         style.SetGlobalStyle(
             style.CreateStyleFromConfig(
-                '{based_on_style: yapf, blank_lines_after_function_docstring: %d}'
-                % count))
+                '{blank_lines_after_function_docstring: %d}' % count))
         for header in ('def f():\n', 'async def f():\n'):
           prefix = header + '  """Summary."""\n'
           expected = prefix + '\n' * count + '  pass\n'
@@ -2654,7 +2653,15 @@ xxxxxxxxxxx, yyyyyyyyyyyy, vvvvvvvvv)
                 expected,
                 reformatter.Reformat(yapf_test_helper.ParseAndUnwrap(source)))
 
-      for literal in ('b"bytes"', 'f"formatted"'):
+      for literal in ('("doc")', '"one" "two"', '(u"one"\n   r"two")'):
+        prefix = 'def f():\n  ' + literal + '\n'
+        self.assertCodeEqual(
+            prefix + '\n\n  pass\n',
+            reformatter.Reformat(
+                yapf_test_helper.ParseAndUnwrap(prefix + '  pass\n')))
+
+      for literal in ('b"bytes"', 'f"formatted"', '("one",)', '("one" + "two")',
+                      '()', '"one" f"two"'):
         source = 'def f():\n  ' + literal + '\n  pass\n'
         self.assertCodeEqual(
             source,
