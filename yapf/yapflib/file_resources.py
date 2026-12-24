@@ -199,6 +199,7 @@ def _FindPythonFiles(filenames, recursive, exclude):
   exclude = exclude and [e.rstrip('/' + os.path.sep) for e in exclude]
 
   python_files = []
+  missing_files = []
   for filename in filenames:
     if filename != '.' and exclude and IsIgnored(filename, exclude):
       continue
@@ -236,6 +237,12 @@ def _FindPythonFiles(filenames, recursive, exclude):
 
     elif os.path.isfile(filename):
       python_files.append(filename)
+    elif not os.path.exists(filename):
+      missing_files.append(filename)
+
+  if missing_files:
+    raise errors.YapfError('input paths do not exist: %s' %
+                           ', '.join(missing_files))
 
   return python_files
 

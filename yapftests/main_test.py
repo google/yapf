@@ -14,10 +14,13 @@
 # limitations under the License.
 """Tests for yapf.__init__.main."""
 
+import os
 import sys
+import tempfile
 import unittest
 from contextlib import contextmanager
 from io import StringIO
+from unittest import mock
 
 import yapf
 
@@ -90,20 +93,63 @@ class RunMainTest(yapf_test_helper.YAPFTest):
   def testShouldHandleYapfError(self):
     """run_main should handle YapfError and sys.exit(1)."""
     expected_message = 'yapf: input filenames did not match any python files\n'
-    sys.argv = ['yapf', 'foo.c']
-    with captured_output() as (out, err):
-      with self.assertRaises(SystemExit):
-        yapf.run_main()
-      self.assertEqual(out.getvalue(), '')
-      self.assertEqual(err.getvalue(), expected_message)
+    with tempfile.TemporaryDirectory() as directory:
+      with mock.patch.object(sys, 'argv', ['yapf', '-r', directory]):
+        with captured_output() as (out, err):
+          with self.assertRaises(SystemExit) as raised:
+            yapf.run_main()
+          self.assertEqual(raised.exception.code, 1)
+          self.assertEqual(out.getvalue(), '')
+          self.assertEqual(err.getvalue(), expected_message)
+
+  def testMissingInputPaths(self):
+    with tempfile.TemporaryDirectory() as directory:
+      existing = os.path.join(directory, 'exists.py')
+      missing1 = os.path.join(directory, '404.py')
+      missing2 = os.path.join(directory, 'missing file.py')
+      with open(existing, 'w') as fd:
+        fd.write('a=1\n')
+
+      for paths in ([existing, missing1, missing2], [missing1, missing2]):
+        with self.subTest(paths=paths):
+          with mock.patch.object(sys, 'argv', ['yapf', '-i'] + paths):
+            with captured_output() as (out, err):
+              with self.assertRaises(SystemExit) as raised:
+                yapf.run_main()
+              self.assertEqual(raised.exception.code, 1)
+              self.assertEqual(out.getvalue(), '')
+              self.assertIn(missing1, err.getvalue())
+              self.assertIn(missing2, err.getvalue())
+          with open(existing) as fd:
+            self.assertEqual(fd.read(), 'a=1\n')
 
 
 class MainTest(yapf_test_helper.YAPFTest):
 
   def testNoPythonFilesMatched(self):
-    with self.assertRaisesRegex(yapf.errors.YapfError,
-                                'did not match any python files'):
-      yapf.main(['yapf', 'foo.c'])
+    with tempfile.TemporaryDirectory() as directory:
+      with self.assertRaisesRegex(yapf.errors.YapfError,
+                                  'did not match any python files'):
+        yapf.main(['yapf', '-r', directory])
+
+  def testExcludedInputPaths(self):
+    with tempfile.TemporaryDirectory() as directory:
+      existing = os.path.join(directory, 'exists.py')
+      excluded = os.path.join(directory, 'excluded.py')
+      missing = os.path.join(directory, 'missing.py')
+      for path in (existing, excluded):
+        with open(path, 'w') as fd:
+          fd.write('a=1\n')
+      ret = yapf.main([
+          'yapf', '-i', '-e', '*excluded.py', '-e', '*missing.py', existing,
+          excluded, missing
+      ])
+      self.assertEqual(ret, 0)
+      with open(existing) as fd:
+        self.assertEqual(fd.read(), 'a = 1\n')
+      with open(excluded) as fd:
+        self.assertEqual(fd.read(), 'a=1\n')
+      self.assertFalse(os.path.exists(missing))
 
   def testEchoInput(self):
     code = 'a = 1\nb = 2\n'
