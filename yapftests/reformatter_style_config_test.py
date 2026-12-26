@@ -60,15 +60,18 @@ class TestsForStyleConfig(yapf_test_helper.YAPFTest):
     try:
       sympy_style = style.CreatePEP8Style()
       sympy_style['NO_SPACES_AROUND_SELECTED_BINARY_OPERATORS'] = \
-        style._StringSetConverter('*,/')
+        style._StringSetConverter('*,/,**')
+      sympy_style['SPACES_AROUND_POWER_OPERATOR'] = True
       style.SetGlobalStyle(sympy_style)
       unformatted_code = textwrap.dedent("""\
           a = 1+2 * 3 - 4 / 5
           b = '0' * 1
+          c = x ** 2 + y ** 3
       """)
       expected_formatted_code = textwrap.dedent("""\
           a = 1 + 2*3 - 4/5
           b = '0'*1
+          c = x**2 + y**3
       """)
 
       llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
