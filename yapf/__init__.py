@@ -76,7 +76,7 @@ def main(argv):
     _PrintHelp(args)
     return 0
 
-  if args.lines and len(args.files) > 1:
+  if args.lines and len(set(args.files)) > 1:
     parser.error('cannot use -l/--lines with more than one file')
 
   lines = _GetLines(args.lines) if args.lines is not None else None

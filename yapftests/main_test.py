@@ -18,6 +18,8 @@ import sys
 import unittest
 from contextlib import contextmanager
 from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import yapf
 
@@ -99,6 +101,23 @@ class RunMainTest(yapf_test_helper.YAPFTest):
 
 
 class MainTest(yapf_test_helper.YAPFTest):
+
+  def testLinesAcceptRepeatedFilename(self):
+    with TemporaryDirectory() as directory:
+      source = Path(directory, 'a.py')
+      source.write_text('x=1\ny=2\n', encoding='utf-8')
+      args = ['yapf', '--no-local-style', '--lines', '1-1', str(source)]
+      with captured_output() as (out, _):
+        self.assertEqual(yapf.main(args + [str(source)]), 0)
+        self.assertEqual(out.getvalue().splitlines(), ['x = 1', 'y=2'])
+
+  def testLinesRejectDistinctFilenames(self):
+    with captured_output() as (_, err):
+      with self.assertRaises(SystemExit) as cm:
+        yapf.main(['yapf', '--lines', '1-1', 'a.py', 'a.py', 'b.py'])
+      self.assertEqual(cm.exception.code, 2)
+      self.assertIn('cannot use -l/--lines with more than one file',
+                    err.getvalue())
 
   def testNoPythonFilesMatched(self):
     with self.assertRaisesRegex(yapf.errors.YapfError,
