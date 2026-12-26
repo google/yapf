@@ -789,6 +789,11 @@ class FormatDecisionState(object):
         if last.has_interior_split:
           penalty += style.Get('SPLIT_PENALTY_COMPREHENSION')
 
+        # A split inside a nested comprehension is also a split in its parent.
+        if (style.Get('SPLIT_COMPLEX_COMPREHENSION') and self.comp_stack and
+            (last.has_interior_split or newline)):
+          self.comp_stack[-1].has_interior_split = True
+
         return penalty
 
       if newline:
