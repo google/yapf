@@ -244,10 +244,13 @@ def IsIgnored(path, exclude):
   """Return True if filename matches any patterns in exclude."""
   if exclude is None:
     return False
+  original_path = path
   path = path.lstrip(os.path.sep)
   while path.startswith('.' + os.path.sep):
     path = path[2:]
-  return any(fnmatch.fnmatch(path, e.rstrip(os.path.sep)) for e in exclude)
+  return any(
+      fnmatch.fnmatch(original_path if os.path.isabs(pattern) else path,
+                      pattern.rstrip(os.path.sep)) for pattern in exclude)
 
 
 def IsPythonFile(filename):
