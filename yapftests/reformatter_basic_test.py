@@ -19,6 +19,7 @@ import unittest
 
 from yapf.yapflib import reformatter
 from yapf.yapflib import style
+from yapf.yapflib import yapf_api
 
 from yapftests import yapf_test_helper
 
@@ -930,6 +931,150 @@ class foo(object):\n  \n  def foobar(self):\n    \n    pass\n  \n  def barfoo(se
     """)
     llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
     self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
+
+  def testNestedListComprehensionPreferNoBreakForTrivialExpression(self):
+    self.addCleanup(style.SetGlobalStyle, style._style)
+    unformatted_code = textwrap.dedent("""\
+        def test():
+            test = {
+                    key_long_var: [i
+                                   for i in val_long_var]
+                    for key_long_var, val_long_var in data.items()
+            }
+    """)
+    expected_formatted_code = textwrap.dedent("""\
+        def test():
+            test = {
+                    key_long_var: [i for i in val_long_var]
+                    for key_long_var, val_long_var in data.items()
+            }
+    """)
+    config = {
+        'based_on_style': 'pep8',
+        'dedent_closing_brackets': True,
+        'continuation_indent_width': 8,
+        'split_complex_comprehension': True,
+    }
+    formatted_code, _ = yapf_api.FormatCode(
+        unformatted_code, style_config=config)
+    self.assertCodeEqual(expected_formatted_code, formatted_code)
+    self.assertCodeEqual(
+        formatted_code,
+        yapf_api.FormatCode(formatted_code, style_config=config)[0])
+
+  def testNestedComprehensionsAtDifferentColumnLimits(self):
+    self.addCleanup(style.SetGlobalStyle, style._style)
+    source = 'x = [[f(i) for i in row if i] for row in matrix]\n'
+    for width, expected in ((
+        30, 'x = [[f(i) for i in row if i]\n     for row in matrix]\n'),
+                            (80, source)):
+      with self.subTest(width=width):
+        config = {
+            'based_on_style': 'pep8',
+            'column_limit': width,
+            'split_complex_comprehension': True,
+        }
+        actual, _ = yapf_api.FormatCode(source, style_config=config)
+        self.assertCodeEqual(expected, actual)
+        self.assertCodeEqual(
+            actual,
+            yapf_api.FormatCode(actual, style_config=config)[0])
+
+  def testNestedComprehensionsWithDefaultStylePenalty(self):
+    self.addCleanup(style.SetGlobalStyle, style._style)
+    for opening, closing in (('[', ']'), ('{', '}'), ('(', ')')):
+      for config, indent in (
+          ('google', 4),
+          ('yapf', 2),
+          ({
+              'based_on_style': 'pep8',
+              'split_complex_comprehension': True,
+              'split_penalty_comprehension': 2100,
+          }, 4),
+      ):
+        with self.subTest(opening=opening, config=config):
+          source = ('def test():\n'
+                    '    test = {\n'
+                    '        key_long_var: %si\n'
+                    '                       for i in val_long_var%s\n'
+                    '        for key_long_var, val_long_var in data.items()\n'
+                    '    }\n') % (opening, closing)
+          expected = ('def test():\n'
+                      '%stest = {\n'
+                      '%skey_long_var: %si for i in val_long_var%s\n'
+                      '%sfor key_long_var, val_long_var in data.items()\n'
+                      '%s}\n') % (' ' * indent, ' ' *
+                                  (indent + 4), opening, closing, ' ' *
+                                  (indent + 4), ' ' * indent)
+          if opening == '{' and isinstance(config, dict):
+            # PEP8 splits before a dict/set generator by default.
+            expected = source
+          actual, _ = yapf_api.FormatCode(source, style_config=config)
+          self.assertCodeEqual(expected, actual)
+          self.assertCodeEqual(
+              actual,
+              yapf_api.FormatCode(actual, style_config=config)[0])
+
+  def testNestedComprehensionsWithOpeningBracketComments(self):
+    self.addCleanup(style.SetGlobalStyle, style._style)
+    source = ('x = [  # c1\n'
+              '    [  # c2\n'
+              '        i for i in row\n'
+              '    ]\n'
+              '    for row in matrix\n'
+              '    for y in other\n'
+              '    if y\n'
+              ']\n')
+    for expected in (source, source.replace('  # c1', ''),
+                     source.replace('        i for',
+                                    '        # c3\n        i for')):
+      for base, penalty in (('google', 2100), ('yapf', 2100), ('pep8', 80),
+                            ('pep8', 2100)):
+        with self.subTest(base=base, penalty=penalty, source=expected):
+          config = {
+              'based_on_style': base,
+              'column_limit': 40,
+              'split_complex_comprehension': True,
+              'split_penalty_comprehension': penalty,
+          }
+          actual, _ = yapf_api.FormatCode(expected, style_config=config)
+          self.assertCodeEqual(expected, actual)
+          self.assertCodeEqual(
+              actual,
+              yapf_api.FormatCode(actual, style_config=config)[0])
+
+  def testNestedComprehensionSplitsAcrossThreeLevels(self):
+    self.addCleanup(style.SetGlobalStyle, style._style)
+    source = ('x = [[[f(i) for i in row if i] for row in matrix] '
+              'for matrix in matrices]\n')
+    for width, expected in (
+        (40, 'x = [[[f(i) for i in row if i]\n'
+         '      for row in matrix]\n'
+         '     for matrix in matrices]\n'),
+        (80, source),
+    ):
+      with self.subTest(width=width):
+        config = {'based_on_style': 'google', 'column_limit': width}
+        actual, _ = yapf_api.FormatCode(source, style_config=config)
+        self.assertCodeEqual(expected, actual)
+        self.assertCodeEqual(
+            actual,
+            yapf_api.FormatCode(actual, style_config=config)[0])
+
+  def testMultipleForAndIfClausesInSameComprehension(self):
+    self.addCleanup(style.SetGlobalStyle, style._style)
+    source = 'x = [a for a in data for b in row if b]\n'
+    expected = ('x = [\n'
+                '    a for a in data\n'
+                '    for b in row if b\n'
+                ']\n')
+    config = {
+        'based_on_style': 'pep8',
+        'column_limit': 30,
+        'split_complex_comprehension': True,
+    }
+    self.assertCodeEqual(expected,
+                         yapf_api.FormatCode(source, style_config=config)[0])
 
   def testOpeningAndClosingBrackets(self):
     unformatted_code = textwrap.dedent("""\

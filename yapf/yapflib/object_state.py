@@ -53,7 +53,11 @@ class ComprehensionState(object):
 
   @property
   def opening_bracket(self):
-    return self.expr_token.previous_token
+    bracket = self.expr_token.previous_token
+    if style.Get('SPLIT_COMPLEX_COMPREHENSION'):
+      while bracket is not None and bracket.is_comment:
+        bracket = bracket.previous_token
+    return bracket
 
   @property
   def closing_bracket(self):

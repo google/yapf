@@ -350,6 +350,13 @@ class _SubtypeAssigner(pytree_visitor.PyTreeVisitor):
       while sibling:
         _AppendSubtypeRec(sibling, subtypes.COMP_EXPR)
         sibling = sibling.prev_sibling
+    # Mark the start of each separate comprehension expression, including
+    # those nested inside another comprehension's expression. Subsequent
+    # for/if clauses in the same comprehension do not begin a new expression.
+    if pytree_utils.NodeName(node.parent) not in ('comp_for', 'old_comp_for',
+                                                  'comp_if', 'old_comp_if'):
+      _AppendFirstLeafTokenSubtype(node.parent.children[0],
+                                   subtypes.COMP_EXPR_START)
     self.DefaultNodeVisit(node)
 
   def Visit_old_comp_for(self, node):  # pylint: disable=invalid-name
