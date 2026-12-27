@@ -373,6 +373,19 @@ class TestsForPEP8Style(yapf_test_helper.YAPFTest):
     llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
     self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
 
+  def testKeepShortDictValueOnSameLineAsKey(self):
+    code = textwrap.dedent("""\
+        data = {
+            'count': 1,
+            'candidates': [
+                first_candidate_with_a_long_identifier,
+                second_candidate_with_a_long_identifier,
+            ],
+        }
+    """)
+    llines = yapf_test_helper.ParseAndUnwrap(code)
+    self.assertCodeEqual(code, reformatter.Reformat(llines))
+
   def testNoSplitBeforeDictValue(self):
     try:
       style.SetGlobalStyle(

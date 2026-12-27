@@ -1064,6 +1064,8 @@ class FormatDecisionState(object):
         if ((current.value == '{' or
              (current.is_pseudo and current.next_token.value == '{') and
              subtypes.DICTIONARY_VALUE in current.subtypes) or
+            (current.value == '[' and
+             DictValueIsContainer(current, current.matching_bracket)) or
             ImplicitStringConcatenation(current)):
           # A dictionary entry that cannot fit on a single line shouldn't matter
           # to this calculation. If it can't fit on a single line, then the
