@@ -35,6 +35,7 @@ class ComprehensionState(object):
     for_token: The first 'for' token of the comprehension.
     opening_bracket: The opening bracket of the list comprehension.
     closing_bracket: The closing bracket of the list comprehension.
+    has_split_before_expr: Whether the first expression starts on a new line.
     has_split_at_for: Whether there is a newline immediately before the
       for_token.
     has_interior_split: Whether there is a newline within the comprehension.
@@ -44,6 +45,7 @@ class ComprehensionState(object):
   def __init__(self, expr_token):
     self.expr_token = expr_token
     self.for_token = None
+    self.has_split_before_expr = False
     self.has_split_at_for = False
     self.has_interior_split = False
 
@@ -62,6 +64,7 @@ class ComprehensionState(object):
   def Clone(self):
     clone = ComprehensionState(self.expr_token)
     clone.for_token = self.for_token
+    clone.has_split_before_expr = self.has_split_before_expr
     clone.has_split_at_for = self.has_split_at_for
     clone.has_interior_split = self.has_interior_split
     return clone
@@ -79,7 +82,8 @@ class ComprehensionState(object):
     return not self == other
 
   def __hash__(self, *args, **kwargs):
-    return hash((self.expr_token, self.for_token, self.has_split_at_for,
+    return hash((self.expr_token, self.for_token, self.has_split_before_expr,
+                 self.has_split_at_for,
                  self.has_interior_split))
 
 

@@ -18,6 +18,7 @@ import unittest
 
 from yapf.yapflib import reformatter
 from yapf.yapflib import style
+from yapf.yapflib import yapf_api
 
 from yapftests import yapf_test_helper
 
@@ -161,6 +162,46 @@ class TestsForStyleConfig(yapf_test_helper.YAPFTest):
     finally:
       style.SetGlobalStyle(style.CreatePEP8Style())
       style.DEFAULT_STYLE = self.current_style
+
+  def testSplitBeforeFirstGeneratorArgument(self):
+    source = textwrap.dedent(r"""
+        total_food_per_elf = [
+            sum(int(food)
+                for food in foods.split('\n'))
+            for foods in input_text.split('\n\n')
+        ]
+        """).lstrip('\n')
+    options = {
+        'based_on_style': 'google',
+        'split_before_first_argument': True,
+        'split_arguments_when_comma_terminated': True,
+        'coalesce_brackets': True,
+    }
+    expected = textwrap.dedent(r"""
+        total_food_per_elf = [
+            sum(int(food) for food in foods.split('\n'))
+            for foods in input_text.split('\n\n')
+        ]
+        """).lstrip('\n')
+    formatted, _ = yapf_api.FormatCode(source, style_config=options)
+    self.assertCodeEqual(expected, formatted)
+
+    options['column_limit'] = 40
+    expected = textwrap.dedent(r"""
+        total_food_per_elf = [
+            sum(
+                int(food)
+                for food in foods.split('\n'))
+            for foods in input_text.split(
+                '\n\n')
+        ]
+        """).lstrip('\n')
+    formatted, _ = yapf_api.FormatCode(source, style_config=options)
+    self.assertCodeEqual(expected, formatted)
+    reformatted, changed = yapf_api.FormatCode(formatted, style_config=options)
+    self.assertFalse(changed)
+    self.assertCodeEqual(formatted, reformatted)
+
 
   def testNoSplitBeforeFirstArgumentStyle2(self):
     try:

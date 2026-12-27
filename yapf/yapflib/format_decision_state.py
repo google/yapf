@@ -788,6 +788,10 @@ class FormatDecisionState(object):
         # Lightly penalize comprehensions that are split across multiple lines.
         if last.has_interior_split:
           penalty += style.Get('SPLIT_PENALTY_COMPREHENSION')
+          if (style.Get('SPLIT_BEFORE_FIRST_ARGUMENT') and
+              not last.has_split_before_expr and
+              _IsArgumentToFunction(last.expr_token)):
+            penalty += split_penalty.UNBREAKABLE
 
         return penalty
 
@@ -795,8 +799,12 @@ class FormatDecisionState(object):
         top_of_stack.has_interior_split = True
 
     if (subtypes.COMP_EXPR in current.subtypes and
-        subtypes.COMP_EXPR not in previous.subtypes):
-      self.comp_stack.append(object_state.ComprehensionState(current))
+        (subtypes.COMP_EXPR not in previous.subtypes or
+         (style.Get('SPLIT_BEFORE_FIRST_ARGUMENT') and
+          _IsGeneratorArgument(previous)))):
+      comprehension = object_state.ComprehensionState(current)
+      comprehension.has_split_before_expr = newline
+      self.comp_stack.append(comprehension)
       return penalty
 
     if current.value == 'for' and subtypes.COMP_FOR in current.subtypes:
@@ -1147,6 +1155,21 @@ def _IsFunctionCallWithArguments(token):
       return token and token.value != ')'
     elif token.name not in {'NAME', 'DOT', 'EQUAL'}:
       break
+    token = token.next_token
+  return False
+
+
+def _IsGeneratorArgument(opening):
+  """Checks for a generator expression at the top level of a call."""
+  if (opening.value != '(' or not opening.previous_token or
+      not opening.previous_token.is_name):
+    return False
+  token = opening.next_token
+  while token and token != opening.matching_bracket:
+    if token.value == 'for' and subtypes.COMP_FOR in token.subtypes:
+      return True
+    if token.OpensScope():
+      token = token.matching_bracket
     token = token.next_token
   return False
 
