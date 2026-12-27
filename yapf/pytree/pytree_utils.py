@@ -24,7 +24,6 @@ the lib2to3 library.
   {Get,Set}NodeAnnotation(): manage custom annotations on pytree nodes.
 """
 
-import ast
 import os
 
 from yapf_third_party._ylib2to3 import pygram
@@ -112,8 +111,9 @@ def ParseCodeToTree(code):
     parser_driver = driver.Driver(_PYTHON_GRAMMAR, convert=pytree.convert)
     tree = parser_driver.parse_string(code, debug=False)
   except parse.ParseError:
-    # Raise a syntax error if the code is invalid python syntax.
-    ast.parse(code)
+    # Some syntax errors, such as await outside an async function, are
+    # detected only after the AST is built.
+    compile(code, '<unknown>', 'exec', dont_inherit=True)
     raise
   return _WrapEndMarker(tree)
 

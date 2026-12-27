@@ -1561,6 +1561,12 @@ class BadInputTest(yapf_test_helper.YAPFTest):
     code = '  a = 1\n'
     self.assertRaises(errors.YapfError, yapf_api.FormatCode, code)
 
+  def testAwaitOutsideAsyncFunction(self):
+    code = 'def run() -> None:\n    await do_thing()\n'
+    with self.assertRaisesRegex(
+        errors.YapfError, r"example\.py:2:\d+: 'await' outside async function"):
+      yapf_api.FormatCode(code, filename='example.py')
+
   def testBadCode(self):
     code = 'x = """hello\n'
     self.assertRaises(errors.YapfError, yapf_api.FormatCode, code)
