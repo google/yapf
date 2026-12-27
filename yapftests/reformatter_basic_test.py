@@ -2989,6 +2989,25 @@ xxxxxxxxxxx, yyyyyyyyyyyy, vvvvvvvvv)
     finally:
       style.SetGlobalStyle(style.CreateYapfStyle())
 
+  def testDedentClosingBracketForSubscriptList(self):
+    code = ('DescriptionAnnotation = Annotated[str, '
+            'AfterValidator(validators.description_string)]\n')
+    expected = textwrap.dedent("""\
+        DescriptionAnnotation = Annotated[
+            str, AfterValidator(validators.description_string)
+        ]
+    """)
+    try:
+      style.SetGlobalStyle(
+          style.CreateStyleFromConfig('{based_on_style: google,'
+                                      ' dedent_closing_brackets: True,'
+                                      ' coalesce_brackets: True}'))
+      for source in (code, expected):
+        llines = yapf_test_helper.ParseAndUnwrap(source)
+        self.assertCodeEqual(expected, reformatter.Reformat(llines))
+    finally:
+      style.SetGlobalStyle(style.CreateYapfStyle())
+
   def testDedentClosingBracketsWithTypeAnnotationExceedingLineLength(self):
     unformatted_code = textwrap.dedent("""\
         def function(first_argument_xxxxxxxxxxxxxxxx=(0,), second_argument=None) -> None:

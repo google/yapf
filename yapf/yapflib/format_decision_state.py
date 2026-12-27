@@ -241,7 +241,11 @@ class FormatDecisionState(object):
         style.Get('INDENT_CLOSING_BRACKETS') or
         style.Get('SPLIT_BEFORE_FIRST_ARGUMENT')):
       bracket = current if current.ClosesScope() else previous
-      if subtypes.SUBSCRIPT_BRACKET not in bracket.subtypes:
+      # Allow dedenting a subscript list, but keep single indexes and slices
+      # attached to their brackets.
+      if (subtypes.SUBSCRIPT_BRACKET not in bracket.subtypes or
+          (style.Get('DEDENT_CLOSING_BRACKETS') and
+           not _ScopeHasNoCommas(_GetOpeningBracket(bracket)))):
         if bracket.OpensScope():
           if style.Get('COALESCE_BRACKETS'):
             if current.OpensScope():
