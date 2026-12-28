@@ -14,6 +14,8 @@
 # limitations under the License.
 """Tests for yapf.__init__.main."""
 
+import codecs
+import json
 import os
 import subprocess
 import sys
@@ -131,34 +133,38 @@ class MainTest(yapf_test_helper.YAPFTest):
         with self.assertRaisesRegex(yapf.errors.YapfError, 'unexpected indent'):
           yapf.main([])
 
-  def testBufferedStdinAfterHeader(self):
-    wrapper = ('import sys, yapf; '
-               'assert sys.stdin.readline() == "header\\n"; '
-               'assert yapf.main(["yapf", "--style=pep8"]) == 0; '
-               'assert not sys.stdin.closed')
+  def _CheckBufferedStdin(self, source, expected, env=None):
+    wrapper = ('import json, sys, yapf; '
+               'header = sys.stdin.readline(); '
+               'encoding = sys.stdin.encoding; '
+               'status = yapf.main(["yapf", "--style=pep8"]); '
+               'print(json.dumps([header, status, sys.stdin.closed, '
+               'encoding, sys.stdin.encoding]), file=sys.stderr)')
     result = subprocess.run([sys.executable, '-c', wrapper],
-                            input=b'header\nx=1\ny=2\n',
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE,
-                            timeout=10)
-    self.assertEqual(result.returncode, 0, result.stderr)
-    self.assertEqual(result.stdout, b'x = 1\ny = 2\n')
-
-  def testBufferedStdinWithCallerEncoding(self):
-    wrapper = ('import sys, yapf; '
-               'assert sys.stdin.readline() == "header\\n"; '
-               'assert yapf.main(["yapf", "--style=pep8"]) == 0; '
-               'assert not sys.stdin.closed; '
-               'assert sys.stdin.encoding in ("iso8859-1", "latin-1")')
-    env = dict(os.environ, PYTHONIOENCODING='latin-1')
-    result = subprocess.run([sys.executable, '-c', wrapper],
-                            input="header\ntext='é'\n".encode('latin-1'),
+                            input=source,
                             stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE,
                             env=env,
                             timeout=10)
     self.assertEqual(result.returncode, 0, result.stderr)
-    self.assertEqual(result.stdout, "text = 'é'\n".encode('utf-8'))
+    self.assertEqual(result.stdout, expected)
+    header, status, closed, before, after = json.loads(result.stderr)
+    self.assertEqual(header, 'header\n')
+    self.assertEqual(status, 0)
+    self.assertFalse(closed)
+    self.assertEqual(before, after)
+    return before
+
+  def testBufferedStdinAfterHeader(self):
+    self._CheckBufferedStdin(b'header\nx=1\ny=2\n', b'x = 1\ny = 2\n')
+
+  def testBufferedStdinWithCallerEncoding(self):
+    env = dict(os.environ, PYTHONIOENCODING='latin-1')
+    encoding = self._CheckBufferedStdin("header\ntext='é'\n".encode('latin-1'),
+                                        "text = 'é'\n".encode('utf-8'), env)
+    self.assertEqual(
+        codecs.lookup(encoding).name,
+        codecs.lookup('latin-1').name)
 
   def testStdinCliUsesUtf8(self):
     env = dict(os.environ, PYTHONIOENCODING='ascii:strict')
