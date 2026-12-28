@@ -719,6 +719,7 @@ class TestsForSpacesInsideBrackets(yapf_test_helper.YAPFTest):
   """)
 
   def testSpaceInsideEmptyBrackets(self):
+    self.addCleanup(style.SetGlobalStyle, style.CreateStyleFromConfig(None))
     code = 'def f():\n    return g([], {}, (), h())\n'
     for space_inside_brackets, expected in [
         (False, 'def f( ):\n    return g([ ], { }, ( ), h( ))\n'),
