@@ -420,8 +420,7 @@ def _SpaceRequiredBetween(left, right, is_line_disabled):
     return False
   if ((lval == '(' and rval == ')') or (lval == '[' and rval == ']') or
       (lval == '{' and rval == '}')):
-    # Empty objects shouldn't be separated by spaces.
-    return False
+    return style.GetOrDefault('SPACE_INSIDE_EMPTY_BRACKETS', False)
   if not is_line_disabled and (left.OpensScope() or right.ClosesScope()):
     if (style.GetOrDefault('SPACES_AROUND_DICT_DELIMITERS', False) and (
         (lval == '{' and _IsDictListTupleDelimiterTok(left, is_opening=True)) or

@@ -649,6 +649,12 @@ optional arguments:
         my_set = { 1, 2, 3 }
 ```
 
+#### `SPACE_INSIDE_EMPTY_BRACKETS`
+
+>    Insert a space inside empty brackets, braces, and parentheses, e.g.,
+>    `[ ]`, `{ }`, and `f( )`. This option defaults to `False` and is
+>    independent of `SPACE_INSIDE_BRACKETS`.
+
 #### `SPACES_AROUND_DEFAULT_OR_NAMED_ASSIGN`
 
 >    Set to `True` to prefer spaces around the assignment operator for default
