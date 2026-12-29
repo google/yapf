@@ -76,7 +76,8 @@ optional arguments:
   -q, --quiet           output nothing and set return value
   -r, --recursive       run recursively over directories
   -l START-END, --lines START-END
-                        range of lines to reformat, one-based
+                        one-based range of lines to reformat (START-END or
+                        START:END)
   -e PATTERN, --exclude PATTERN
                         patterns for files to exclude from formatting
   --style STYLE         specify formatting style: either a style name (for

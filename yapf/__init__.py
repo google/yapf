@@ -256,11 +256,11 @@ def _FormatFile(filename,
 
 
 def _GetLines(line_strings):
-  """Parses the start and end lines from a line string like 'start-end'.
+  """Parses the start and end lines from a line range.
 
   Arguments:
     line_strings: (array of string) A list of strings representing a line
-      range like 'start-end'.
+      range like 'start-end' or 'start:end'.
 
   Returns:
     A list of tuples of the start and end line numbers.
@@ -271,7 +271,7 @@ def _GetLines(line_strings):
   lines = []
   for line_string in line_strings:
     # The 'list' here is needed by Python 3.
-    line = list(map(int, line_string.split('-', 1)))
+    line = list(map(int, line_string.replace(':', '-').split('-', 1)))
     if line[0] < 1:
       raise errors.YapfError('invalid start of line range: %r' % line)
     if line[0] > line[1]:
@@ -323,7 +323,7 @@ def _BuildParser():
       metavar='START-END',
       action='append',
       default=None,
-      help='range of lines to reformat, one-based')
+      help='one-based range of lines to reformat (START-END or START:END)')
 
   parser.add_argument(
       '-e',
