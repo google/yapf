@@ -50,6 +50,27 @@ class FormatCodeTest(yapf_test_helper.YAPFTest):
     """)
     self._Check(unformatted_code, unformatted_code)
 
+  def testUnderindentedCommentsBetweenMethods(self):
+    expected = textwrap.dedent("""\
+        class Foo:
+
+            def a(self):
+                pass
+
+            # First
+            # Second
+            def b(self):
+                pass
+    """)
+    for first, second in [(3, 3), (4, 3), (3, 2)]:
+      with self.subTest(first=first, second=second):
+        code = expected.replace('    # First', ' ' * first + '# First')
+        code = code.replace('    # Second', ' ' * second + '# Second')
+        formatted, _ = yapf_api.FormatCode(code, style_config='pep8')
+        self.assertCodeEqual(expected, formatted)
+        _, changed = yapf_api.FormatCode(formatted, style_config='pep8')
+        self.assertFalse(changed)
+
   def testNoEndingNewline(self):
     unformatted_code = textwrap.dedent("""\
         if True:
