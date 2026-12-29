@@ -123,14 +123,16 @@ def main(argv):
     file_resources.WriteReformattedCode('<stdout>', reformatted_source)
     return 0
 
-  # Get additional exclude patterns from ignorefile
-  exclude_patterns_from_ignore_file = file_resources.GetExcludePatternsForDir(
+  exclude = (args.exclude or []) + file_resources.GetExcludePatternsForDir(
       os.getcwd())
-
   files = file_resources.GetCommandLineFiles(args.files, args.recursive,
-                                             (args.exclude or []) +
-                                             exclude_patterns_from_ignore_file)
+                                             exclude)
   if not files:
+    # A pre-commit hook may pass only files excluded by the project.
+    if all(
+        os.path.isfile(path) and file_resources.IsIgnored(path, exclude)
+        for path in args.files):
+      return 0
     raise errors.YapfError('input filenames did not match any python files')
 
   changed = FormatFiles(
