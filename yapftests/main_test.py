@@ -122,6 +122,13 @@ class MainTest(yapf_test_helper.YAPFTest):
         self.assertEqual(ret, 0)
         self.assertEqual(out.getvalue(), yapf_code)
 
+  def testMixedLineRangeSeparators(self):
+    with patched_input('a=1\nb=2\nc=3\n'):
+      with captured_output() as (out, _):
+        ret = yapf.main(['yapf', '--lines=1:1', '-l', '3-3'])
+        self.assertEqual(ret, 0)
+        self.assertEqual(out.getvalue(), 'a = 1\nb=2\nc = 3\n')
+
   def testEchoBadInput(self):
     bad_syntax = '  a = 1\n'
     with patched_input(bad_syntax):
