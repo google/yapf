@@ -239,7 +239,8 @@ class FormatDecisionState(object):
     # List Splitting
     if (style.Get('DEDENT_CLOSING_BRACKETS') or
         style.Get('INDENT_CLOSING_BRACKETS') or
-        style.Get('SPLIT_BEFORE_FIRST_ARGUMENT')):
+        (style.Get('SPLIT_BEFORE_FIRST_ARGUMENT') and
+         not _IsTupleLiteral(previous))):
       bracket = current if current.ClosesScope() else previous
       if subtypes.SUBSCRIPT_BRACKET not in bracket.subtypes:
         if bracket.OpensScope():
@@ -1193,6 +1194,13 @@ def _IsLastScopeInLine(current):
     if current and current.OpensScope():
       return False
   return True
+
+
+def _IsTupleLiteral(token):
+  """Distinguish a parenthesized tuple from an argument or parameter list."""
+  return (token.value == '(' and not token.is_pseudo and
+          NodeName(token.node.parent) == 'atom' and
+          not _ScopeHasNoCommas(token))
 
 
 def _IsSingleElementTuple(token):

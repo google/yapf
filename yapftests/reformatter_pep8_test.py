@@ -306,6 +306,24 @@ class TestsForPEP8Style(yapf_test_helper.YAPFTest):
     finally:
       style.SetGlobalStyle(style.CreatePEP8Style())
 
+  def testSplitBeforeFirstArgumentIgnoresTupleElements(self):
+    try:
+      style.SetGlobalStyle(
+          style.CreateStyleFromConfig(
+              '{based_on_style: pep8, split_before_first_argument: True, '
+              'column_limit: 32}'))
+      code = 'pairs = [(first_long_value, second_long_value),]\n'
+      expected = textwrap.dedent("""\
+          pairs = [
+              (first_long_value,
+               second_long_value),
+          ]
+      """)
+      llines = yapf_test_helper.ParseAndUnwrap(code)
+      self.assertCodeEqual(expected, reformatter.Reformat(llines))
+    finally:
+      style.SetGlobalStyle(style.CreatePEP8Style())
+
   def testSplittingExpressionsInsideSubscripts(self):
     unformatted_code = textwrap.dedent("""\
         def foo():
