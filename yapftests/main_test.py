@@ -15,9 +15,11 @@
 """Tests for yapf.__init__.main."""
 
 import sys
+import tempfile
 import unittest
 from contextlib import contextmanager
 from io import StringIO
+from pathlib import Path
 
 import yapf
 
@@ -104,6 +106,16 @@ class MainTest(yapf_test_helper.YAPFTest):
     with self.assertRaisesRegex(yapf.errors.YapfError,
                                 'did not match any python files'):
       yapf.main(['yapf', 'foo.c'])
+
+  def testAllExplicitFilesExcluded(self):
+    with tempfile.TemporaryDirectory() as directory:
+      path = Path(directory) / 'ignored.py'
+      path.write_text('a=1\n')
+      args = ['yapf', '-i', '--exclude', '*ignored.py', str(path)]
+      self.assertEqual(yapf.main(args), 0)
+      self.assertEqual(path.read_text(), 'a=1\n')
+      with self.assertRaisesRegex(yapf.errors.YapfError, 'did not match'):
+        yapf.main(args + [str(path.with_name('missing.py'))])
 
   def testEchoInput(self):
     code = 'a = 1\nb = 2\n'
