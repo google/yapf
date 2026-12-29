@@ -105,6 +105,12 @@ def SpliceComments(tree):
             comment_column = None
             for cmt in comment_prefix.split('\n'):
               col = cmt.find('#')
+              # Keep under-indented comments in the suite that remains open
+              # after this dedent. Normalize before grouping so that adjacent
+              # lines of a comment block stay together.
+              if 0 < col < child.column:
+                cmt = comment_prefix.rsplit('\n', 1)[-1] + cmt[col:]
+                col = child.column
               if col < 0:
                 if comment_column is None:
                   # Skip empty lines at the top of the first comment group
