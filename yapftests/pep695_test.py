@@ -16,31 +16,19 @@
 Native AST comparisons run on Python 3.12 and newer.
 """
 
-import ast
-import sys
 import unittest
 
 from yapf_third_party._ylib2to3 import pytree
 from yapf_third_party._ylib2to3.pgen2 import token
 
 from yapf.yapflib import format_token
-from yapf.yapflib.yapf_api import FormatCode
+
+from yapftests import yapf_test_helper
 
 
-class Pep695Test(unittest.TestCase):
+class Pep695Test(yapf_test_helper.YAPFTest):
 
-  def assertFormatting(self, source, expected=None, style='pep8'):
-    result, _ = FormatCode(source, style_config=style)
-    if expected is not None:
-      self.assertEqual(expected, result)
-    again, changed = FormatCode(result, style_config=style)
-    self.assertEqual(result, again)
-    self.assertFalse(changed)
-    if sys.version_info >= (3, 12):
-      self.assertEqual(
-          ast.dump(ast.parse(source, feature_version=(3, 12))),
-          ast.dump(ast.parse(result, feature_version=(3, 12))))
-    return result
+  native_version = (3, 12)
 
   def testTypeAliases(self):
     cases = [
@@ -119,7 +107,7 @@ class Pep695Test(unittest.TestCase):
         with self.subTest(style=name, source=source):
           result = self.assertFormatting(
               source,
-              style={
+              style_config={
                   'BASED_ON_STYLE': name,
                   'COLUMN_LIMIT': 48,
                   'DEDENT_CLOSING_BRACKETS': True,
@@ -143,7 +131,7 @@ class Pep695Test(unittest.TestCase):
         self.assertFormatting(
             source,
             expected,
-            style={
+            style_config={
                 'BASED_ON_STYLE': 'pep8',
                 'DEDENT_CLOSING_BRACKETS': True
             })

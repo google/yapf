@@ -19,19 +19,12 @@ import unittest
 
 from yapf.yapflib.yapf_api import FormatCode
 
+from yapftests import yapf_test_helper
 
-class PepIntegrationTest(unittest.TestCase):
 
-  def assertFormatting(self, source, expected=None, style='pep8'):
-    result, _ = FormatCode(source, style_config=style)
-    if expected is not None:
-      self.assertEqual(expected, result)
-    again, changed = FormatCode(result, style_config=style)
-    self.assertEqual(result, again)
-    self.assertFalse(changed)
-    if sys.version_info >= (3, 15):
-      self.assertEqual(ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))
-    return result
+class PepIntegrationTest(yapf_test_helper.YAPFTest):
+
+  native_version = (3, 15)
 
   def testFeaturesComposeInTheSameModule(self):
     sources = [
@@ -56,7 +49,7 @@ class PepIntegrationTest(unittest.TestCase):
           with self.subTest(source=source, style=name, limit=limit):
             self.assertFormatting(
                 source,
-                style={
+                style_config={
                     'BASED_ON_STYLE': name,
                     'COLUMN_LIMIT': limit,
                     'DEDENT_CLOSING_BRACKETS': True
@@ -106,7 +99,7 @@ class PepIntegrationTest(unittest.TestCase):
           native = sys.version_info >= (3, 12) or '[T' not in template
           for style in styles:
             with self.subTest(source=source, style=style):
-              result = self.assertFormatting(source, style=style)
+              result = self.assertFormatting(source, style_config=style)
               if native:
                 self.assertEqual(
                     ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))

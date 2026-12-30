@@ -23,6 +23,8 @@ import warnings
 
 from yapf_third_party._ylib2to3.pgen2 import fstring
 
+from yapftests import yapf_test_helper
+
 _CASES = [
     'f"{data["key"]}"',
     "f'{data['key']}'",
@@ -68,7 +70,7 @@ for prefix, quote, body in itertools.product(
   _CASES.append(prefix + quote + body + quote)
 
 
-class FStringScannerTest(unittest.TestCase):
+class FStringScannerTest(yapf_test_helper.YAPFTest):
 
   def checkLiteral(self, literal, newline='\n'):
     if sys.version_info >= (3, 12):

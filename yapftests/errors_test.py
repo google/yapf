@@ -23,8 +23,10 @@ from yapf.pytree import pytree_utils
 from yapf.yapflib import errors
 from yapf.yapflib.yapf_api import FormatCode
 
+from yapftests import yapf_test_helper
 
-class FormatErrorMsgTest(unittest.TestCase):
+
+class FormatErrorMsgTest(yapf_test_helper.YAPFTest):
 
   def testParseErrorOfCodeThatPythonAccepts(self):
     # When Python accepts the code, the original ParseError is reported.

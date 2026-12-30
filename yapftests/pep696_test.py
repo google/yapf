@@ -13,26 +13,18 @@
 # limitations under the License.
 """Regression coverage for PEP 696, including exact output and stability."""
 
-import ast
 import sys
 import unittest
 
 from yapf.yapflib import errors
 from yapf.yapflib.yapf_api import FormatCode
 
+from yapftests import yapf_test_helper
 
-class Pep696Test(unittest.TestCase):
 
-  def assertFormatting(self, source, expected=None, style='pep8'):
-    result, _ = FormatCode(source, style_config=style)
-    if expected is not None:
-      self.assertEqual(expected, result)
-    again, changed = FormatCode(result, style_config=style)
-    self.assertEqual(result, again)
-    self.assertFalse(changed)
-    if sys.version_info >= (3, 13):
-      self.assertEqual(ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))
-    return result
+class Pep696Test(yapf_test_helper.YAPFTest):
+
+  native_version = (3, 13)
 
   def testTypeVariableDefaults(self):
     cases = [
@@ -89,7 +81,7 @@ class Pep696Test(unittest.TestCase):
     for setting in (False, True):
       result = self.assertFormatting(
           'type Box[T=int]=list[T]\n',
-          style={'SPACES_AROUND_DEFAULT_OR_NAMED_ASSIGN': setting})
+          style_config={'SPACES_AROUND_DEFAULT_OR_NAMED_ASSIGN': setting})
       self.assertEqual('type Box[T = int] = list[T]\n', result)
 
   def testWrappedDefaultsCommentsAndTrailingCommas(self):
@@ -109,7 +101,7 @@ class Pep696Test(unittest.TestCase):
           with self.subTest(source=source, style=name, limit=limit):
             result = self.assertFormatting(
                 source,
-                style={
+                style_config={
                     'BASED_ON_STYLE': name,
                     'COLUMN_LIMIT': limit,
                     'DEDENT_CLOSING_BRACKETS': True

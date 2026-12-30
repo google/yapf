@@ -13,7 +13,6 @@
 # limitations under the License.
 """Regression coverage for PEP 750, including exact output and stability."""
 
-import ast
 import io
 import itertools
 import sys
@@ -25,19 +24,12 @@ from yapf_third_party._ylib2to3.pgen2 import tokenize
 from yapf.yapflib import errors
 from yapf.yapflib.yapf_api import FormatCode
 
+from yapftests import yapf_test_helper
 
-class Pep750Test(unittest.TestCase):
 
-  def assertFormatting(self, source, expected=None, style='pep8'):
-    result, _ = FormatCode(source, style_config=style)
-    if expected is not None:
-      self.assertEqual(expected, result)
-    again, changed = FormatCode(result, style_config=style)
-    self.assertEqual(result, again)
-    self.assertFalse(changed)
-    if sys.version_info >= (3, 14):
-      self.assertEqual(ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))
-    return result
+class Pep750Test(yapf_test_helper.YAPFTest):
+
+  native_version = (3, 14)
 
   def testPrefixQuoteAndBodyMatrix(self):
     prefixes = ('t', 'T', 'tr', 'tR', 'Tr', 'TR', 'rt', 'rT', 'Rt', 'RT')
@@ -71,7 +63,8 @@ class Pep750Test(unittest.TestCase):
     for literal in literals:
       for name in ('pep8', 'google', 'yapf', 'facebook'):
         with self.subTest(literal=literal, style=name):
-          result = self.assertFormatting('result=' + literal + '\n', style=name)
+          result = self.assertFormatting(
+              'result=' + literal + '\n', style_config=name)
           self.assertIn(literal, result)
 
   def testTemplateConcatenationAndExpressionStatements(self):

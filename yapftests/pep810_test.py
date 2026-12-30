@@ -24,19 +24,12 @@ from yapf.yapflib import errors
 from yapf.yapflib import format_token
 from yapf.yapflib.yapf_api import FormatCode
 
+from yapftests import yapf_test_helper
 
-class Pep810Test(unittest.TestCase):
 
-  def assertFormatting(self, source, expected=None, style='pep8'):
-    result, _ = FormatCode(source, style_config=style)
-    if expected is not None:
-      self.assertEqual(expected, result)
-    again, changed = FormatCode(result, style_config=style)
-    self.assertEqual(result, again)
-    self.assertFalse(changed)
-    if sys.version_info >= (3, 15):
-      self.assertEqual(ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))
-    return result
+class Pep810Test(yapf_test_helper.YAPFTest):
+
+  native_version = (3, 15)
 
   def testLazyImportForms(self):
     cases = [
@@ -88,7 +81,7 @@ class Pep810Test(unittest.TestCase):
         with self.subTest(source=source, style=name):
           result = self.assertFormatting(
               source,
-              style={
+              style_config={
                   'BASED_ON_STYLE': name,
                   'COLUMN_LIMIT': 30,
                   'DEDENT_CLOSING_BRACKETS': True
@@ -113,10 +106,12 @@ class Pep810Test(unittest.TestCase):
     for keyword in ('import json', 'from json import dumps', 'lazy import json',
                     'lazy from json import dumps'):
       self.assertFormatting(
-          keyword + '\nvalue=1\n', keyword + '\n\n\nvalue = 1\n', style=custom)
+          keyword + '\nvalue=1\n',
+          keyword + '\n\n\nvalue = 1\n',
+          style_config=custom)
     # An ordinary name must not become an import because it is spelled lazy.
     self.assertFormatting(
-        'lazy=1\nvalue=2\n', 'lazy = 1\nvalue = 2\n', style=custom)
+        'lazy=1\nvalue=2\n', 'lazy = 1\nvalue = 2\n', style_config=custom)
 
   def testDocstringsAndDefinitions(self):
     for declaration in ('def f():\n pass\n', 'class C:\n pass\n'):

@@ -16,9 +16,7 @@
 Native AST comparisons run on Python 3.12 and newer.
 """
 
-import ast
 import io
-import sys
 import unittest
 
 from yapf_third_party._ylib2to3.pgen2 import token
@@ -26,21 +24,12 @@ from yapf_third_party._ylib2to3.pgen2 import tokenize
 
 from yapf.yapflib.yapf_api import FormatCode
 
+from yapftests import yapf_test_helper
 
-class Pep701Test(unittest.TestCase):
 
-  def assertFormatting(self, source, expected=None, style='pep8'):
-    result, _ = FormatCode(source, style_config=style)
-    if expected is not None:
-      self.assertEqual(expected, result)
-    again, changed = FormatCode(result, style_config=style)
-    self.assertEqual(result, again)
-    self.assertFalse(changed)
-    if sys.version_info >= (3, 12):
-      self.assertEqual(
-          ast.dump(ast.parse(source, feature_version=(3, 12))),
-          ast.dump(ast.parse(result, feature_version=(3, 12))))
-    return result
+class Pep701Test(yapf_test_helper.YAPFTest):
+
+  native_version = (3, 12)
 
   def testFStringSourceIsPreserved(self):
     literals = [

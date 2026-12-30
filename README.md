@@ -353,16 +353,26 @@ optional arguments:
 
 ## Python syntax support
 
-* Python 3.12 - [PEP 695 - Type parameter syntax](https://peps.python.org/pep-0695/) - **Supported.** See [implementation notes](docs/pep-0695.md).
-* Python 3.13 - [PEP 696 - Type parameter defaults](https://peps.python.org/pep-0696/) - **Supported.** See [implementation notes](docs/pep-0696.md).
-* Python 3.12 - [PEP 701 - F-string syntax](https://peps.python.org/pep-0701/) - **Supported.** See [implementation notes](docs/pep-0701.md).
-* Python 3.14 - [PEP 750 - Template strings](https://peps.python.org/pep-0750/) - **Supported.** See [implementation notes](docs/pep-0750.md).
-* Python 3.14 - [PEP 758 - Unparenthesized exception lists](https://peps.python.org/pep-0758/) - **Supported.** See [implementation notes](docs/pep-0758.md).
-* Python 3.15 - [PEP 798 - Unpacking comprehensions](https://peps.python.org/pep-0798/) - **Supported.** See [implementation notes](docs/pep-0798.md).
-* Python 3.15 - [PEP 810 - Explicit lazy imports](https://peps.python.org/pep-0810/) - **Supported.** See [implementation notes](docs/pep-0810.md).
+YAPF supports the syntax of Python 3 up to version 3.15, independently of the
+Python version that runs it. This includes:
 
-Interpolated string literals, including replacement and debug expressions, are
-preserved verbatim; YAPF formats the surrounding code, not their contents.
+* Python 3.12 – [PEP 695 – Type Parameter Syntax](https://peps.python.org/pep-0695/)
+* Python 3.12 – [PEP 701 – Syntactic formalization of f-strings](https://peps.python.org/pep-0701/)
+* Python 3.13 – [PEP 696 – Type Defaults for Type Parameters](https://peps.python.org/pep-0696/)
+* Python 3.14 – [PEP 750 – Template Strings](https://peps.python.org/pep-0750/)
+* Python 3.14 – [PEP 758 – Allow except and except* expressions without parentheses](https://peps.python.org/pep-0758/)
+* Python 3.15 – [PEP 798 – Unpacking in Comprehensions](https://peps.python.org/pep-0798/)
+* Python 3.15 – [PEP 810 – Explicit lazy imports](https://peps.python.org/pep-0810/)
+
+Limitations:
+
+* The contents of f-strings and t-strings are preserved, not formatted.
+* A list of exceptions without parentheses stays on one line, even if it exceeds
+  the column limit. Add parentheses to allow YAPF to split it.
+* `await` in a generator expression is only supported within `async def`.
+* A newline in the format specifier of a single-quoted f-string is rejected, as
+  in Python 3.13 and newer.
+* YAPF is not a syntax checker: it accepts some code that Python rejects.
 
 ## Knobs
 

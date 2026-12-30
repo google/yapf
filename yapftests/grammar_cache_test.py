@@ -28,11 +28,13 @@ import yapf_third_party
 import yapf
 from yapf.pytree import pytree_utils
 
+from yapftests import yapf_test_helper
+
 # Import YAPF before its vendored driver, which imports YAPF itself.
 driver = pytree_utils.driver
 
 
-class GrammarCacheTest(unittest.TestCase):
+class GrammarCacheTest(yapf_test_helper.YAPFTest):
 
   def testDifferentCheckoutsWithSameBasenameAndTimestamp(self):
     with tempfile.TemporaryDirectory() as directory:

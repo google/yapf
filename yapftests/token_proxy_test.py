@@ -13,17 +13,16 @@
 # limitations under the License.
 """Lookahead must be replayable, nestable, and bounded by unread tokens."""
 
-import ast
-import sys
 import unittest
 
 from yapf.pytree import pytree_utils
-from yapf.yapflib.yapf_api import FormatCode
+
+from yapftests import yapf_test_helper
 
 TokenProxy = pytree_utils.driver.TokenProxy
 
 
-class TokenProxyTest(unittest.TestCase):
+class TokenProxyTest(yapf_test_helper.YAPFTest):
 
   def testLookaheadDoesNotConsumeOrReadTokensTwice(self):
     reads = []
@@ -105,7 +104,9 @@ class TokenProxyTest(unittest.TestCase):
         proxy.eat(-1)
 
 
-class NestedSoftKeywordTest(unittest.TestCase):
+class NestedSoftKeywordTest(yapf_test_helper.YAPFTest):
+
+  native_version = (3, 10)
 
   def testSoftKeywordsInsideAmbiguousMatchExpressions(self):
     for name in ('match', 'case', 'type', 'lazy'):
@@ -116,12 +117,7 @@ class NestedSoftKeywordTest(unittest.TestCase):
           for source in ('match' + expression + '\n',
                          'match ' + expression + ':\n case _: pass\n'):
             with self.subTest(source=source):
-              output, _ = FormatCode(source, style_config='pep8')
-              self.assertEqual((output, False),
-                               FormatCode(output, style_config='pep8'))
-              if sys.version_info >= (3, 10):
-                self.assertEqual(
-                    ast.dump(ast.parse(source)), ast.dump(ast.parse(output)))
+              self.assertFormatting(source)
 
   def testNestedAmbiguityAndComments(self):
     sources = [
@@ -132,12 +128,7 @@ class NestedSoftKeywordTest(unittest.TestCase):
     ]
     for source in sources:
       with self.subTest(source=source):
-        output, _ = FormatCode(source, style_config='pep8')
-        self.assertEqual((output, False),
-                         FormatCode(output, style_config='pep8'))
-        if sys.version_info >= (3, 10):
-          self.assertEqual(
-              ast.dump(ast.parse(source)), ast.dump(ast.parse(output)))
+        self.assertFormatting(source)
 
 
 if __name__ == '__main__':

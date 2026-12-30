@@ -13,6 +13,7 @@
 # limitations under the License.
 """Support module for tests for yapf."""
 
+import ast
 import difflib
 import sys
 import unittest
@@ -27,9 +28,14 @@ from yapf.pytree import split_penalty
 from yapf.pytree import subtype_assigner
 from yapf.yapflib import identify_container
 from yapf.yapflib import style
+from yapf.yapflib import yapf_api
 
 
 class YAPFTest(unittest.TestCase):
+
+  # The first Python version that can parse the code of the tests. From this
+  # version on, assertFormatting also compares the AST. None: never compare it.
+  native_version = None
 
   def __init__(self, *args):
     super(YAPFTest, self).__init__(*args)
@@ -58,6 +64,27 @@ class YAPFTest(unittest.TestCase):
               tofile='expected',
               lineterm=''))
       self.fail('\n'.join(msg))
+
+  def assertFormatting(self, source, expected=None, style_config='pep8'):
+    """Check the formatted code, and that formatting it again is a no-op.
+
+    Arguments:
+      source: (unicode) The code to format.
+      expected: (unicode) The expected result, or None to not compare it.
+      style_config: The style, as accepted by yapf_api.FormatCode.
+
+    Returns:
+      The formatted code.
+    """
+    result, _ = yapf_api.FormatCode(source, style_config=style_config)
+    if expected is not None:
+      self.assertCodeEqual(expected, result)
+    again, changed = yapf_api.FormatCode(result, style_config=style_config)
+    self.assertCodeEqual(result, again)
+    self.assertFalse(changed)
+    if self.native_version and sys.version_info >= self.native_version:
+      self.assertEqual(ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))
+    return result
 
 
 def ParseAndUnwrap(code, dumptree=False):

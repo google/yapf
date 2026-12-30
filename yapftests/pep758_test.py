@@ -13,26 +13,18 @@
 # limitations under the License.
 """Regression coverage for PEP 758, including exact output and stability."""
 
-import ast
 import sys
 import unittest
 
 from yapf.yapflib import errors
 from yapf.yapflib.yapf_api import FormatCode
 
+from yapftests import yapf_test_helper
 
-class Pep758Test(unittest.TestCase):
 
-  def assertFormatting(self, source, expected=None, style='pep8'):
-    result, _ = FormatCode(source, style_config=style)
-    if expected is not None:
-      self.assertEqual(expected, result)
-    again, changed = FormatCode(result, style_config=style)
-    self.assertEqual(result, again)
-    self.assertFalse(changed)
-    if sys.version_info >= (3, 14):
-      self.assertEqual(ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))
-    return result
+class Pep758Test(yapf_test_helper.YAPFTest):
+
+  native_version = (3, 14)
 
   def testExceptionListsAndTrailingCommas(self):
     for keyword in ('except', 'except*'):
@@ -72,7 +64,7 @@ class Pep758Test(unittest.TestCase):
       for name in ('pep8', 'google', 'yapf', 'facebook'):
         with self.subTest(keyword=keyword, style=name):
           result = self.assertFormatting(
-              source, style={
+              source, style_config={
                   'BASED_ON_STYLE': name,
                   'COLUMN_LIMIT': 32
               })
