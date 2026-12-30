@@ -74,14 +74,48 @@ class PepIntegrationTest(unittest.TestCase):
       with self.subTest(source=source):
         self.assertFormatting(source)
 
-  def testBackslashContinuationsAroundTypeParameters(self):
-    for source in ('def f \\\n(x):\n    pass\n',
-                   'def f \\\n[T](x):\n    pass\n',
-                   'def f[T] \\\n(x):\n    pass\n',
-                   'class A \\\n[T] \\\n(B):\n    pass\n'):
-      for style in ('pep8', 'facebook', '{column_limit: 8}'):
-        with self.subTest(source=source, style=style):
-          self.assertFormatting(source, source, style=style)
+  def testBackslashContinuationsInDefinitions(self):
+    styles = [{
+        'BASED_ON_STYLE': name,
+        'COLUMN_LIMIT': limit
+    } for name in ('pep8', 'google', 'yapf', 'facebook') for limit in (24, 79)]
+    # Each '@' is a place for a continuation.
+    templates = (
+        'def f@()@: pass\n',
+        'def f@(a, b=1)@: pass\n',
+        'def f@(a: int, *b: str)@->@int: pass\n',
+        'def f@(a: int = 3,)@->@int: pass\n',
+        'def f@[T]@(a)@: pass\n',
+        'def f@[T: int, *U]@(a: T, b=1)@->@T: pass\n',
+        'async def f@(a: int)@->@int: pass\n',
+        'async def f@[T]@(a: T)@->@T: pass\n',
+        'class A:\n  def f@(self, a: int)@->@int: pass\n',
+        'class A:\n  async def f@[T]@(self, a: T)@->@T: pass\n',
+        'class A@(B, m=1)@: pass\n',
+        'class A@[T: int]@(B[T])@: pass\n',
+    )
+    for template in templates:
+      parts = template.split('@')
+      gaps = len(parts) - 1
+      for continuation in (' \\\n    ', ' \\\n\\\n  \\\n '):
+        for selected in [{i} for i in range(gaps)] + [set(range(gaps))]:
+          source = parts[0]
+          for i, part in enumerate(parts[1:]):
+            source += (continuation if i in selected else ' ') + part
+          # New syntax can only be compared on interpreters that support it.
+          native = sys.version_info >= (3, 12) or '[T' not in template
+          for style in styles:
+            with self.subTest(source=source, style=style):
+              result = self.assertFormatting(source, style=style)
+              if native:
+                self.assertEqual(
+                    ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))
+
+  def testParametersAfterContinuation(self):
+    self.assertFormatting('def f \\\n  (a:int=3)->int:\n  pass\n',
+                          'def f \\\n  (a:int=3)->int:\n    pass\n')
+    self.assertFormatting('def f[T] \\\n  (a:T)->T: pass\n',
+                          'def f[T] \\\n  (a:T)->T:\n    pass\n')
 
   def testBracesAfterNestedFormatSpecField(self):
     # In a format spec, CPython reads '{{' as text only after a nested field.

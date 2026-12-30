@@ -27,8 +27,8 @@
   invalid code.
 - Fix parsing of nested soft keywords, and quadratic run time in files with many
   of them.
-- Fix a crash on a backslash continuation between a function's name and its
-  parameters.
+- Fix crashes on a backslash continuation between a function's name, its
+  parameters and its return type.
 - Don't reuse the cached grammar of another checkout with the same YAPF version.
 - Replace a damaged grammar cache instead of failing on every run.
 - Report code that YAPF can't parse with its position instead of an

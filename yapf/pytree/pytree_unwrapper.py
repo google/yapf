@@ -356,14 +356,6 @@ def _MatchBrackets(line):
         token.container_opening = bracket
 
 
-def _NextNonContinuation(tok):
-  """Return the next token, skipping backslash continuations."""
-  tok = tok.next_token
-  while tok.is_continuation:
-    tok = tok.next_token
-  return tok
-
-
 def _IdentifyParameterLists(line):
   """Visit the node to create a state for parameter lists.
 
@@ -378,9 +370,9 @@ def _IdentifyParameterLists(line):
   for tok in line.tokens:
     # Identify parameter list objects.
     if subtypes.FUNC_DEF in tok.subtypes:
-      opening = _NextNonContinuation(tok)
+      opening = tok.next_non_continuation
       if opening.value == '[':
-        opening = _NextNonContinuation(opening.matching_bracket)
+        opening = opening.matching_bracket.next_non_continuation
       assert opening.value == '('
       func_stack.append(opening)
       continue

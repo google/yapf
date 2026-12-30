@@ -112,8 +112,10 @@ class _SplitPenaltyAssigner(pytree_visitor.PyTreeVisitor):
     _SetUnbreakable(node.children[colon_idx])
     self.DefaultNodeVisit(node)
     if arrow_idx > 0:
-      _SetSplitPenalty(
-          pytree_utils.LastLeafNode(node.children[arrow_idx - 1]), 0)
+      parameters = next(
+          child for child in node.children
+          if pytree_utils.NodeName(child) == 'parameters')
+      _SetSplitPenalty(pytree_utils.LastLeafNode(parameters), 0)
       _SetUnbreakable(node.children[arrow_idx])
       _SetStronglyConnected(node.children[arrow_idx + 1])
 

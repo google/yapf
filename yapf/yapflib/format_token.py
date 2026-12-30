@@ -280,6 +280,22 @@ class FormatToken(object):
     return self.type == CONTINUATION
 
   @property
+  def next_non_continuation(self):
+    """The next token that isn't a backslash continuation, or None."""
+    token = self.next_token
+    while token and token.is_continuation:
+      token = token.next_token
+    return token
+
+  @property
+  def previous_non_continuation(self):
+    """The previous token that isn't a backslash continuation, or None."""
+    token = self.previous_token
+    while token and token.is_continuation:
+      token = token.previous_token
+    return token
+
+  @property
   @lru_cache()
   def is_keyword(self):
     if (self.value == 'type' and self.node.parent is not None and

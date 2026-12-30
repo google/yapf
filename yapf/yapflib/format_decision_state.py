@@ -1181,17 +1181,10 @@ def _LastTokenInLine(current):
   return current
 
 
-def _PreviousNonContinuation(tok):
-  tok = tok.previous_token
-  while tok and tok.is_continuation:
-    tok = tok.previous_token
-  return tok
-
-
 def _IsFunctionDefinition(current):
-  prev = _PreviousNonContinuation(current)
+  prev = current.previous_non_continuation
   if prev and prev.value == ']' and prev.matching_bracket:
-    prev = _PreviousNonContinuation(prev.matching_bracket)
+    prev = prev.matching_bracket.previous_non_continuation
   return current.value == '(' and prev and subtypes.FUNC_DEF in prev.subtypes
 
 
