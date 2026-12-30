@@ -59,5 +59,7 @@ jobs:
 
       - name: Log pull request URL
         if: "${{ steps.create-pull-request.outputs.pull-request-url }}"
+        env:
+          PULL_REQUEST_URL: ${{ steps.create-pull-request.outputs.pull-request-url }}
         run: |
-          echo "Pull request URL is: ${{ steps.create-pull-request.outputs.pull-request-url }}"
+          echo "Pull request URL is: ${PULL_REQUEST_URL}"
