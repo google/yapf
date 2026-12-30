@@ -111,6 +111,17 @@ class PepIntegrationTest(unittest.TestCase):
                 self.assertEqual(
                     ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))
 
+  def testCommentBeforeContinuationLine(self):
+    # These used to hang.
+    for source in ('x = [\n    a,  # c\n    \\\n    b]\n', '# c\n\\\nx = 1\n',
+                   'def f(\n    a,  # c\n    \\\n    b) -> int:\n    pass\n',
+                   'x = [\n    a,  # c\n    \\\n    # d\n    b]\n'):
+      with self.subTest(source=source):
+        result = self.assertFormatting(source)
+        self.assertEqual(source.count('#'), result.count('#'))
+        self.assertEqual(
+            ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))
+
   def testParametersAfterContinuation(self):
     self.assertFormatting('def f \\\n  (a:int=3)->int:\n  pass\n',
                           'def f \\\n  (a:int=3)->int:\n    pass\n')

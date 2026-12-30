@@ -29,6 +29,7 @@
   of them.
 - Fix crashes on a backslash continuation between a function's name, its
   parameters and its return type.
+- Fix a hang on a comment followed by a line with only a backslash.
 - Don't reuse the cached grammar of another checkout with the same YAPF version.
 - Replace a damaged grammar cache instead of failing on every run.
 - Report code that YAPF can't parse with its position instead of an
