@@ -17,7 +17,7 @@ from yapf_third_party._ylib2to3.pgen2 import parse
 from yapf_third_party._ylib2to3.pgen2 import tokenize
 
 
-def FormatErrorMsg(e):
+def FormatErrorMsg(e, filename=None):
   """Convert an exception into a standard format.
 
   The standard error message format is:
@@ -26,22 +26,24 @@ def FormatErrorMsg(e):
 
   Arguments:
     e: An exception.
+    filename: The name of the formatted file, for exceptions that lack it.
 
   Returns:
     A properly formatted error message string.
   """
+  filename = getattr(e, 'filename', None) or filename or '<unknown>'
   if isinstance(e, SyntaxError):
-    return '{}:{}:{}: {}'.format(e.filename, e.lineno, e.offset, e.msg)
+    return '{}:{}:{}: {}'.format(filename, e.lineno, e.offset, e.msg)
   if isinstance(e, tokenize.TokenError):
-    return '{}:{}:{}: {}'.format(e.filename, e.args[1][0], e.args[1][1],
+    return '{}:{}:{}: {}'.format(filename, e.args[1][0], e.args[1][1],
                                  e.args[0])
   if isinstance(e, parse.ParseError):
     # The context is a (prefix, (lineno, column)) pair.
     lineno, column = e.context[1]
-    return '{}:{}:{}: {}'.format(e.filename, lineno, column, e.msg)
+    return '{}:{}:{}: {}'.format(filename, lineno, column, e.msg)
   # Other failures, such as RecursionError for code that is nested too deeply,
   # carry no position.
-  return '{}: {}: {}'.format(e.filename, type(e).__name__, e)
+  return '{}: {}: {}'.format(filename, type(e).__name__, e)
 
 
 class YapfError(Exception):

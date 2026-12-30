@@ -247,6 +247,8 @@ def load_grammar(gt='Grammar.txt',
     g = grammar.Grammar()
     try:
       g.load(gp)
+      if g.start not in g.dfas:
+        raise ValueError('incomplete grammar')
     except Exception as err:  # pylint: disable=broad-except
       # Unpickling damaged data can raise almost anything. The cache is not
       # vital, so replace it.

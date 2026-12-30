@@ -118,7 +118,7 @@ def main(argv):
     except errors.YapfError:
       raise
     except Exception as e:
-      raise errors.YapfError(errors.FormatErrorMsg(e))
+      raise errors.YapfError(errors.FormatErrorMsg(e, '<stdin>'))
 
     file_resources.WriteReformattedCode('<stdout>', reformatted_source)
     return 0
@@ -245,7 +245,7 @@ def _FormatFile(filename,
   except errors.YapfError:
     raise
   except Exception as e:
-    raise errors.YapfError(errors.FormatErrorMsg(e))
+    raise errors.YapfError(errors.FormatErrorMsg(e, filename))
 
   if not in_place and not quiet and reformatted_code:
     file_resources.WriteReformattedCode(filename, reformatted_code, encoding,

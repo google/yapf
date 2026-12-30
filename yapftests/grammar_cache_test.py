@@ -95,7 +95,7 @@ class GrammarCacheTest(unittest.TestCase):
       driver.load_grammar(str(source), gp=str(target))
       intact = target.read_bytes()
       for damaged in (b'', b'not a pickle', intact[:len(intact) // 2],
-                      pickle.dumps(None)):
+                      pickle.dumps(None), pickle.dumps({})):
         with self.subTest(damaged=damaged[:12]):
           target.write_bytes(damaged)
           grammar = driver.load_grammar(str(source), gp=str(target))

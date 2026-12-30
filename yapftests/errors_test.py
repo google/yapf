@@ -13,6 +13,9 @@
 # limitations under the License.
 """Tests for yapf.yapflib.errors."""
 
+import os
+import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -36,6 +39,20 @@ class FormatErrorMsgTest(unittest.TestCase):
   def testTooDeeplyNestedInterpolation(self):
     with self.assertRaisesRegex(errors.YapfError, r'^a\.py: RecursionError: '):
       FormatCode("f'{" * 20000 + '\n', filename='a.py')
+
+  def testTooDeeplyNestedBrackets(self):
+    # This code is parsed, but formatting it exceeds the recursion limit.
+    source = 'x = ' + '[' * 400 + ']' * 400 + '\n'
+    process = subprocess.run([sys.executable, '-m', 'yapf'],
+                             input=source.encode(),
+                             stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE,
+                             env=dict(
+                                 os.environ,
+                                 PYTHONPATH=os.pathsep.join(
+                                     p for p in sys.path if p)))
+    self.assertEqual(1, process.returncode)
+    self.assertRegex(process.stderr, rb'^yapf: <stdin>: RecursionError: ')
 
 
 if __name__ == '__main__':
