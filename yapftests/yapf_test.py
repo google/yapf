@@ -22,10 +22,9 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tokenize
 import unittest
 from io import StringIO
-
-import tokenize
 
 from yapf.yapflib import errors
 from yapf.yapflib import style

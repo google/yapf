@@ -49,8 +49,8 @@ class NodeNameTest(yapf_test_helper.YAPFTest):
 class ParseCodeToTreeTest(yapf_test_helper.YAPFTest):
 
   def testParseCodeToTree(self):
-    # Since ParseCodeToTree is a thin wrapper around the LibCST frontend and layout
-    # functionality, only a sanity test here...
+    # Since ParseCodeToTree is a thin wrapper around the LibCST frontend and
+    # layout functionality, only a sanity test here...
     tree = utils.ParseCodeToTree('foo = 2\n')
     self.assertEqual('file_input', utils.NodeName(tree))
     self.assertEqual(2, len(tree.children))

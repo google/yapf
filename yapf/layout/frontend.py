@@ -21,6 +21,9 @@ The code-generation hook is the one intentionally private LibCST dependency.
 Keep it isolated here and test lossless reconstruction when updating LibCST.
 """
 
+import functools
+import sys
+import threading
 from contextlib import contextmanager
 
 import libcst as cst
@@ -54,6 +57,7 @@ class _Emissions(CodegenState):
     self.pending = ''
     self.opaque = 0
     self.pending_indent = None
+    self.pending_dedents = []
     self.shared_nodes = False
 
   def before_codegen(self, node):
@@ -74,24 +78,32 @@ class _Emissions(CodegenState):
       self.column += len(text)
 
   def _leaf(self, kind, text, position=None):
-    if kind not in (token.INDENT, token.DEDENT, token.NEWLINE):
-      if self.pending_indent is not None:
-        indent = self.pending_indent
-        indent.prefix, self.pending = self.pending, ''
-        indent.lineno, indent.column = self.line, 0
-        self.pending_indent = None
-      elif self.leaves and self.leaves[
-          -1].type == token.DEDENT and '#' in self.pending:
-        dedent = self.leaves[-1]
-        dedent.prefix += self.pending
-        dedent.lineno, dedent.column = self.line, self.column
-        self.pending = ''
-    leaf = Leaf(kind, text, (self.pending, position or
-                             (self.line, self.column)))
+    # A string leaf is created after its (possibly multi-line) text has been
+    # emitted, so its start is passed in instead of being the current position.
+    position = position or (self.line, self.column)
+    if self.pending_indent is not None:
+      # Whole lines in front of the first statement belong to the indent.
+      indent, self.pending_indent = self.pending_indent, None
+      end = self.pending.rfind('\n') + 1
+      indent.prefix, self.pending = self.pending[:end], self.pending[end:]
+      indent.lineno, indent.column = position[0], 0
+    elif self.pending_dedents and kind != token.DEDENT:
+      # Dedents precede the next token. The first one holds all comments in
+      # between, whatever their indentation; AttachComments distributes them.
+      for dedent in self.pending_dedents:
+        dedent.lineno, dedent.column = position
+      if '#' in self.pending:
+        self.pending_dedents[0].prefix, self.pending = self.pending, ''
+      self.pending_dedents = []
+    if kind == token.DEDENT:
+      leaf = Leaf(kind, text, ('', position))
+      self.pending_dedents.append(leaf)
+    else:
+      leaf = Leaf(kind, text, (self.pending, position))
+      self.pending = ''
     leaf._start = len(self.leaves)
     leaf._end = leaf._start + 1
     self.leaves.append(leaf)
-    self.pending = ''
     return leaf
 
   def add_token(self, value):
@@ -194,16 +206,121 @@ class _Emissions(CodegenState):
       yield
 
 
-def ParseModule(code):
-  """Parse source with LibCST and expose conventional SyntaxError positions."""
-  if not code.endswith('\n'):
-    code += '\n'
+# Enough for chains of a few thousand links. Python 3.12 and 3.13 have a fixed
+# limit of their own on top, which allows fewer.
+_DEEP_RECURSION_LIMIT = 50000
+_DEEP_STACK_SIZE = 256 * 1024 * 1024
+_deep_stack_lock = threading.Lock()
+
+
+def _RetryWithDeepStack(function, argument):
+  """Call function again with room for deeply nested CSTs.
+
+  LibCST nests 'elif' clauses, operator chains, method chains and implicitly
+  concatenated strings, and generates code recursively. A few hundred links, as
+  found in generated code, exceed Python's default recursion limit, although
+  such source is flat for the layout engine. A separate thread provides a stack
+  that is large enough on every platform for the raised limit.
+  """
+  outcome = {}
+
+  def _Run():
+    try:
+      outcome['result'] = function(argument)
+    except BaseException as exc:  # pylint: disable=broad-except
+      outcome['error'] = exc
+
+  # Both settings are global to the interpreter.
+  with _deep_stack_lock:
+    recursion_limit = sys.getrecursionlimit()
+    stack_size = threading.stack_size(_DEEP_STACK_SIZE)
+    try:
+      sys.setrecursionlimit(max(recursion_limit, _DEEP_RECURSION_LIMIT))
+      thread = threading.Thread(target=_Run)
+      thread.start()
+      thread.join()
+    finally:
+      sys.setrecursionlimit(recursion_limit)
+      threading.stack_size(stack_size)
+  if 'error' in outcome:
+    raise outcome['error']
+  return outcome['result']
+
+
+def _WithDeepStack(function):
+  """Retry function with a deeper stack if it exceeds the recursion limit."""
+
+  @functools.wraps(function)
+  def _Wrapper(argument):
+    try:
+      return function(argument)
+    except RecursionError:
+      pass
+    return _RetryWithDeepStack(function, argument)
+
+  return _Wrapper
+
+
+def _DiffersInFormFeedsOnly(source, generated):
+  """Whether generated is source without some of its form feeds."""
+  position = 0
+  for char in generated:
+    while position < len(source) and source[position] != char:
+      if source[position] != '\f':
+        return False
+      position += 1
+    position += 1
+  return position <= len(source) and not source[position:].strip('\f')
+
+
+def _IsLossless(source, state):
+  # LibCST drops a form feed directly in front of a statement. The layout engine
+  # does not keep these either: like other indentation, they are regenerated.
+  generated = ''.join(state.tokens)
+  return generated == source or ('\f' in source and
+                                 _DiffersInFormFeedsOnly(source, generated))
+
+
+def _LossyParseError(source, generated):
+  """Create an error that points at the first line that LibCST changed."""
+  source_lines = source.splitlines()
+  generated_lines = generated.splitlines()
+  line = next(
+      (i for i, (before,
+                 after) in enumerate(zip(source_lines, generated_lines), 1)
+       if before != after),
+      min(len(source_lines), len(generated_lines)) + 1)
+  return SyntaxError('LibCST could not preserve the original source',
+                     ('<unknown>', line, 1, None))
+
+
+def _Emit(module):
+  """Generate module's code once, recording its tokens and node spans."""
+  state = _Emissions(module)
+  module._codegen(state)
+  return state
+
+
+def _ParseWithLibCST(code):
   try:
-    module = cst.parse_module(code)
-    if module.code != code:
-      # LibCST 1.9.0 can omit indented module-footer comments. Giving those
-      # comments a following statement makes them leading_lines instead.
-      # Remove only that synthetic statement, then verify exact reconstruction.
+    return cst.parse_module(code)
+  except AttributeError as exc:
+    # LibCST (1.9.0 and 1.10.0) fails to validate a line break after the 'async'
+    # of a comprehension.
+    raise SyntaxError('LibCST could not represent the source: %s' % exc,
+                      ('<unknown>', 1, 1, None)) from exc
+
+
+def _ParseLossless(code):
+  """Parse source; return the module and its emissions, which match exactly."""
+  try:
+    module = _ParseWithLibCST(code)
+    state = _Emit(module)
+    if not _IsLossless(code, state):
+      # LibCST (at least 1.9.0 to 1.10.0) can omit indented module-footer
+      # comments. Giving those comments a following statement makes them
+      # leading_lines instead. Remove only that synthetic statement, then verify
+      # exact reconstruction.
       envelope = cst.parse_module(code + 'pass\n')
       sentinel = envelope.body[-1]
       if not (isinstance(sentinel, cst.SimpleStatementLine) and len(
@@ -211,9 +328,16 @@ def ParseModule(code):
         raise SyntaxError('LibCST did not preserve the source boundary')
       module = envelope.with_changes(
           body=envelope.body[:-1], footer=sentinel.leading_lines)
-      if module.code != code:
-        raise SyntaxError('LibCST could not preserve the original source')
-    return module
+      state = _Emit(module)
+      if not _IsLossless(code, state):
+        raise _LossyParseError(code, ''.join(state.tokens))
+    return module, state
+  except UnicodeEncodeError as exc:
+    # A lone surrogate, which can't be passed to LibCST's native parser.
+    line = code.count('\n', 0, exc.start) + 1
+    column = exc.start - (code.rfind('\n', 0, exc.start) + 1)
+    raise SyntaxError('source is not valid Unicode: ' + exc.reason,
+                      ('<unknown>', line, column + 1, None)) from exc
   except cst.ParserSyntaxError as exc:
     lines = code.splitlines(keepends=True)
     line = exc.raw_line
@@ -226,24 +350,56 @@ def ParseModule(code):
         ('<unknown>', 1, 1, next(iter(code.splitlines()), ''))) from exc
 
 
+@_WithDeepStack
+def ParseModule(code):
+  """Parse source with LibCST and expose conventional SyntaxError positions."""
+  return _ParseLossless(_EndWithNewline(code))[0]
+
+
+@_WithDeepStack
 def ParseCode(code):
-  return LowerModule(ParseModule(code))
+  """Parse source and lower it to a layout tree."""
+  return _Lower(*_ParseLossless(_EndWithNewline(code)))
 
 
+def _EndWithNewline(code):
+  return code if code.endswith('\n') else code + '\n'
+
+
+@_WithDeepStack
 def LowerModule(module):
+  """Lower a LibCST module, which is not modified, to a layout tree."""
   if not isinstance(module, cst.Module):
     raise TypeError('FormatTree requires a libcst.Module')
-  # FormatTree must not mutate its input, and an implicit final newline must
-  # be represented in the layout just as for FormatCode.
+  # An implicit final newline must be represented in the layout just as for
+  # FormatCode.
   module = module.with_changes(has_trailing_newline=True)
-  state = _Emissions(module)
-  module._codegen(state)
+  return _Lower(module, _Emit(module))
+
+
+def _DropFinalContinuations(state):
+  """Drop backslashes that only continue to the empty end of the file.
+
+  They are valid if an empty line follows, but formatting removes that line.
+  """
+  state.pending = '\n'.join('' if line.strip() == '\\' else line
+                            for line in state.pending.split('\n'))
+  if state.pending.strip():
+    return
+  for leaf in reversed(state.leaves):
+    if leaf.type == token.NEWLINE:
+      if '\\' in leaf.prefix and '#' not in leaf.prefix:
+        leaf.prefix = ''
+      return
+
+
+def _Lower(module, state):
   if state.shared_nodes:
     # Hand-built CSTs can reuse immutable nodes in several source positions.
     # Parsed modules normally have unique identities; clone only when needed.
     module = module.deep_clone()
-    state = _Emissions(module)
-    module._codegen(state)
+    state = _Emit(module)
+  _DropFinalContinuations(state)
   state._leaf(token.ENDMARKER, '')
   try:
     result = _Lowering(state).lower(module)
@@ -299,6 +455,9 @@ class _Lowering:
       return None
     if isinstance(node, cst.Module):
       return self.lower_Module(node)
+    if isinstance(node, (cst.MatchValue, cst.MatchSingleton)):
+      # These forward the parentheses of the expression that they consist of.
+      return self.lower(node.value)
     start, end = self.span(node)
     if start == end:
       return None
@@ -361,6 +520,39 @@ class _Lowering:
       end = self.span(semi)[0]
     return self.group(name, start, end, parts)
 
+  def lower_TypeAlias(self, node):
+    return self.statement('expr_stmt', node, [
+        self.lower(node.name),
+        self.type_parameters(node.type_parameters),
+        self.lower(node.value)
+    ])
+
+  def type_parameters(self, node):
+    """Lower the bracketed parameters of a generic definition or alias."""
+    if node is None:
+      return None
+    parts = []
+    for param in node.params:
+      start, end = self.span(param)
+      if isinstance(param.comma, cst.Comma):
+        end = self.span(param.comma)[0]
+      variable = param.param
+      if isinstance(variable, cst.TypeVar) and variable.bound:
+        part = self.combine(
+            'tname', variable,
+            [self.lower(variable.name),
+             self.lower(variable.bound)])
+      else:
+        part = self.combine('star_expr', variable, [self.lower(variable.name)])
+      default = self.lower(param.default)
+      if param.star:
+        default = self.group('star_expr', default._start - 1, default._end,
+                             [default])
+      parts.append(self.group('type_param', start, end, [part, default]))
+    start, end = self.span(node)
+    inner = self.group('subscriptlist', start + 1, end - 1, parts)
+    return self.group('trailer', start, end, [inner], True)
+
   def lower_Expr(self, node):
     return self.lower(node.value)
 
@@ -379,9 +571,10 @@ class _Lowering:
     return self.statement('expr_stmt', node, [self.lower(node.target), ann])
 
   def lower_AugAssign(self, node):
-    return self.statement('expr_stmt', node,
-                          [self.lower(node.target),
-                           self.lower(node.value)])
+    return self.statement(
+        'expr_stmt', node,
+        [self.lower(node.target),
+         self.lower(node.value, 'testlist')])
 
   def lower_Del(self, node):
     return self.statement('del_stmt', node,
@@ -431,6 +624,8 @@ class _Lowering:
                        parts)
     return self.statement('import_name', node, [names])
 
+  lower_LazyImport = lower_Import
+
   def lower_ImportFrom(self, node):
     parts = [self.dotted(node.module)] if node.module else []
     if not isinstance(node.names, cst.ImportStar):
@@ -440,10 +635,16 @@ class _Lowering:
           self.group('import_as_names', aliases[0]._start, end, aliases))
     return self.statement('import_from', node, parts)
 
+  lower_LazyImportFrom = lower_ImportFrom
+
   def lower_If(self, node):
-    parts = [self.lower(node.test), self.lower(node.body)]
-    if node.orelse:
-      parts.append(self.lower(node.orelse))
+    # LibCST nests each 'elif' in the previous clause; one group holds them all.
+    parts = []
+    clause = node
+    while isinstance(clause, cst.If):
+      parts.extend([self.lower(clause.test), self.lower(clause.body)])
+      clause = clause.orelse
+    parts.append(self.lower(clause))
     return self.combine('if_stmt', node, parts, flatten=('if_stmt',))
 
   def lower_Else(self, node):
@@ -461,7 +662,12 @@ class _Lowering:
   def asynchronous(self, name, node, parts):
     start, end = self.span(node)
     if node.asynchronous:
-      inner = self.group(name, self.span(node.asynchronous)[1], end, parts)
+      inner = self.group(
+          name,
+          self.span(node.asynchronous)[1],
+          end,
+          parts,
+          flatten=('if_stmt',))
       return self.group('async_stmt', start, end, [inner])
     return self.group(name, start, end, parts, flatten=('if_stmt',))
 
@@ -524,8 +730,9 @@ class _Lowering:
     parts = []
     for param in params:
       if param.annotation:
+        # The annotation of *args has never been subject to split penalties.
         part = self.group(
-            'tname',
+            'tname_star' if param is node.star_arg else 'tname',
             self.span(param.name)[0],
             self.span(param.annotation)[1],
             [self.lower(param.name),
@@ -538,15 +745,13 @@ class _Lowering:
     return self.combine(kind, node, parts)
 
   def lower_FunctionDef(self, node):
-    if node.type_parameters is not None:
-      raise UnsupportedSyntaxError(
-          'Type parameters are outside this main-branch migration')
     params = self.parameters(node.params)
-    left = self.span(node.name)[1]
+    left = self.span(node.type_parameters or node.name)[1]
     right = self.span(node.params)[1] + 1
     parameters = self.group('parameters', left, right, [params], True)
     parts = [
-        self.lower(node.name), parameters,
+        self.lower(node.name),
+        self.type_parameters(node.type_parameters), parameters,
         self.lower(node.returns.annotation) if node.returns else None,
         self.lower(node.body)
     ]
@@ -564,11 +769,12 @@ class _Lowering:
     return result
 
   def lower_ClassDef(self, node):
-    if node.type_parameters is not None:
-      raise UnsupportedSyntaxError(
-          'Type parameters are outside this main-branch migration')
     args = [self.argument(a) for a in tuple(node.bases) + tuple(node.keywords)]
-    parts = [self.lower(node.name), self.lower(node.body)]
+    parts = [
+        self.lower(node.name),
+        self.type_parameters(node.type_parameters),
+        self.lower(node.body)
+    ]
     if args:
       parts.append(
           self.group(
@@ -637,14 +843,23 @@ class _Lowering:
 
   def lower_BinaryOperation(self, node):
     role = self._binary_roles[type(node.operator)]
-    left, right = self.lower(node.left), self.lower(node.right)
     # Left-associative operator chains share one formatting precedence group.
-    result = self.combine(role, node, [left, right])
-    if isinstance(left, Node) and left.type.name == role:
-      result.children = left.children + result.children[1:]
-      for child in result.children:
-        child.parent = result
-    return result
+    return self.extend(role, node, self.lower(node.left),
+                       self.lower(node.right))
+
+  def extend(self, role, node, left, right):
+    """Group left and right, or append to left if it is such a group already.
+
+    LibCST nests chains to the left. Growing one group in place keeps a chain
+    flat without copying its children for every link.
+    """
+    if not isinstance(left, Node) or left.type.name != role:
+      return self.combine(role, node, [left, right])
+    for child in self.tokens[left._end:right._start]:
+      left.append_child(child)
+    left.append_child(right)
+    left._end = right._end
+    return left
 
   lower_BooleanOperation = lower_BinaryOperation
 
@@ -662,17 +877,15 @@ class _Lowering:
       parts.append(self.lower(comparison.comparator))
     return self.combine('comparison', node, parts)
 
-  def power(self, node, base, trailer):
-    return self.combine('power', node, [base, trailer], flatten=('power',))
-
   def argument(self, node):
     s, e = self.span(node)
     if isinstance(node.comma, cst.Comma):
       e = self.span(node.comma)[0]
     value = self.lower(node.value)
-    # An unparenthesized generator argument has an argument context, not an
-    # extra atom/testlist context.
-    if isinstance(node.value, cst.GeneratorExp) and not node.value.lpar:
+    # An unparenthesized generator or walrus has an argument context, not an
+    # extra context of its own.
+    if isinstance(node.value,
+                  (cst.GeneratorExp, cst.NamedExpr)) and not node.value.lpar:
       value = self.group('argument', value._start, value._end,
                          value.children if isinstance(value, Node) else [value])
     return self.group('argument', s, e, [self.lower(node.keyword), value])
@@ -683,13 +896,13 @@ class _Lowering:
     args = [self.argument(a) for a in node.args]
     part = self.group('arglist', base._end + 1, e - 1, args)
     trailer = self.group('trailer', base._end, e, [part], True)
-    return self.power(node, base, trailer)
+    return self.extend('power', node, base, trailer)
 
   def lower_Attribute(self, node):
     base = self.lower(node.value)
     trailer = self.group('trailer', base._end,
                          self.span(node)[1], [self.lower(node.attr)], True)
-    return self.power(node, base, trailer)
+    return self.extend('power', node, base, trailer)
 
   def lower_Subscript(self, node):
     base = self.lower(node.value)
@@ -698,10 +911,12 @@ class _Lowering:
                       self.span(node.lbracket)[1],
                       self.span(node.rbracket)[0], slices)
     trailer = self.group('trailer', base._end, self.span(node)[1], [args], True)
-    return self.power(node, base, trailer)
+    return self.extend('power', node, base, trailer)
 
   def lower_Index(self, node):
     value = self.lower(node.value)
+    if isinstance(node.value, cst.NamedExpr) and not node.value.lpar:
+      return self.combine('subscript', node, value.children)
     return self.combine('star_expr', node, [value]) if node.star else value
 
   def lower_Slice(self, node):
@@ -726,9 +941,9 @@ class _Lowering:
       parts.append(part)
     return self.combine(role, node, parts)
 
-  def container(self, node, role, parts):
+  def container(self, node, role, parts, flatten=()):
     s, e = self.span(node)
-    inner = self.group(role, s + 1, e - 1, parts)
+    inner = self.group(role, s + 1, e - 1, parts, flatten=flatten)
     return self.group('atom', s, e, [inner], True)
 
   def lower_List(self, node):
@@ -743,9 +958,13 @@ class _Lowering:
       return self.group('star_expr', s, e, [self.lower(node.value)])
     return self.lower(node.value)
 
+  lower_StarredElement = element
+
   def lower_Set(self, node):
-    return self.container(node, 'dictsetmaker',
-                          [self.element(e) for e in node.elements])
+    return self.container(
+        node,
+        'dictsetmaker', [self.element(e) for e in node.elements],
+        flatten=('namedexpr_test',))
 
   def lower_Dict(self, node):
     parts = []
@@ -785,17 +1004,24 @@ class _Lowering:
         self.comp_for(node.for_in)
     ])
 
+  def lower_StarredDictComp(self, node):
+    return self.container(node, 'dictsetmaker',
+                          [self.lower(node.value),
+                           self.comp_for(node.for_in)])
+
   def lower_GeneratorExp(self, node):
     return self.combine(
         'testlist_gexp', node,
         [self.lower(node.elt), self.comp_for(node.for_in)])
 
   def lower_ConcatenatedString(self, node):
-    return self.combine(
-        'atom',
-        node,
-        [self.lower(node.left), self.lower(node.right)],
-        flatten=('atom',))
+    parts = []
+    part = node
+    while isinstance(part, cst.ConcatenatedString):
+      parts.append(self.lower(part.left))
+      part = part.right
+    parts.append(self.lower(part))
+    return self.combine('atom', node, parts)
 
   def lower_Match(self, node):
     return self.combine('match_stmt', node,
@@ -803,7 +1029,7 @@ class _Lowering:
                         [self.lower(case) for case in node.cases])
 
   def lower_MatchCase(self, node):
-    parts = [self.lower(node.pattern), self.lower(node.body)]
+    parts = [self.pattern(node.pattern), self.lower(node.body)]
     if node.guard:
       parts.append(
           self.group('guard',
@@ -811,11 +1037,13 @@ class _Lowering:
                      self.span(node.guard)[1], [self.lower(node.guard)]))
     return self.combine('case_block', node, parts)
 
-  def lower_MatchValue(self, node):
-    return self.lower(node.value)
-
-  def lower_MatchSingleton(self, node):
-    return self.lower(node.value)
+  def pattern(self, node, kind=Kind.pattern):
+    """Lower a pattern whose 'as' has a context other than asexpr_test."""
+    result = self.lower(node)
+    if isinstance(node, cst.MatchAs) and not node.lpar and isinstance(
+        result, Node):
+      result.type = kind
+    return result
 
   def lower_MatchAs(self, node):
     return self.combine('asexpr_test', node,
@@ -833,12 +1061,16 @@ class _Lowering:
     return self.group('star_expr', start, end, [self.lower(node.name)])
 
   def lower_MatchList(self, node):
+    if node.lbracket is None:
+      return self.combine('patterns', node, [
+          self.lower(p)
+          if isinstance(p, cst.MatchStar) else self.pattern(p.value)
+          for p in node.patterns
+      ])
     parts = [
         self.lower(p if isinstance(p, cst.MatchStar) else p.value)
         for p in node.patterns
     ]
-    if node.lbracket is None:
-      return self.combine('patterns', node, parts)
     return self.container(node, 'listmaker', parts)
 
   def lower_MatchTuple(self, node):
@@ -858,8 +1090,8 @@ class _Lowering:
   def lower_MatchClass(self, node):
     base = self.lower(node.cls)
     parts = [
-        self.lower(p if isinstance(p, cst.MatchStar) else p.value)
-        for p in node.patterns
+        self.lower(p) if isinstance(p, cst.MatchStar) else self.pattern(
+            p.value, Kind.argument) for p in node.patterns
     ]
     for kw in node.kwds:
       s, e = self.span(kw)
@@ -871,5 +1103,5 @@ class _Lowering:
               [self.lower(kw.key), self.lower(kw.pattern)]))
     s, e = self.span(node)
     args = self.group('arglist', base._end + 1, e - 1, parts)
-    return self.power(node, base,
-                      self.group('trailer', base._end, e, [args], True))
+    return self.extend('power', node, base,
+                       self.group('trailer', base._end, e, [args], True))

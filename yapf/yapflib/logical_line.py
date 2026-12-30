@@ -15,8 +15,8 @@
 
 A logical line is the containing data structure produced by the parser. It
 collects all nodes (stored in FormatToken objects) that could appear on a single
-line if there were no line length restrictions. It's then used by the layout search to
-perform the wrapping required to comply with the style guide.
+line if there were no line length restrictions. It's then used by the layout
+search to perform the wrapping required to comply with the style guide.
 """
 
 from yapf.layout import split_penalty

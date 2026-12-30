@@ -17,7 +17,6 @@ import unittest
 
 from yapf.layout import tokens as token
 from yapf.layout import tree as layout_tree
-
 from yapf.yapflib import format_token
 
 from yapftests import yapf_test_helper

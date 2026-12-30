@@ -175,7 +175,7 @@ def FormatCode(unformatted_source,
     desired formatting style. changed is True if the source changed.
   """
   try:
-    tree = frontend.LowerModule(frontend.ParseModule(unformatted_source))
+    tree = frontend.ParseCode(unformatted_source)
   except SyntaxError as e:
     e.filename = filename
     raise errors.YapfError(errors.FormatErrorMsg(e)) from e

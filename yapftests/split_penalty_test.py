@@ -42,7 +42,7 @@ class SplitPenaltyTest(yapf_test_helper.YAPFTest):
 
     Arguments:
       code: code to parse as a string
-      dumptree: if True, the parsed layout tree (after penalty assignment) is dumped
+      dumptree: if True, the layout tree (after penalty assignment) is dumped
         to stderr. Useful for debugging.
 
     Returns:

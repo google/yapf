@@ -13,9 +13,12 @@
 # limitations under the License.
 """Standard-library token categories plus layout-only markers (no lexer)."""
 
-from token import *  # noqa: F403
 import token as _token
+from token import *  # noqa: F403
 
+# Not in token.__all__ before Python 3.10. '<>' is only valid with PEP 401's
+# __future__ import and missing from every version.
+EXACT_TOKEN_TYPES = dict(_token.EXACT_TOKEN_TYPES, **{'<>': _token.NOTEQUAL})
 CONTINUATION = _token.N_TOKENS
 ASYNC = _token.N_TOKENS + 1
 AWAIT = _token.N_TOKENS + 2

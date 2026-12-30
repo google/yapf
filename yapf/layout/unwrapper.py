@@ -353,8 +353,11 @@ def _IdentifyParameterLists(line):
   for tok in line.tokens:
     # Identify parameter list objects.
     if subtypes.FUNC_DEF in tok.subtypes:
-      assert tok.next_token.value == '('
-      func_stack.append(tok.next_token)
+      opening = tok.next_token
+      if opening.value == '[':  # Skip the type parameters.
+        opening = opening.matching_bracket.next_token
+      assert opening.value == '('
+      func_stack.append(opening)
       continue
 
     if func_stack and tok.value == ')':

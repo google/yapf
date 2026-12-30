@@ -20,7 +20,6 @@ Pull them out and make it into nodes of their own.
 """
 
 from yapf.layout import tree as layout_tree
-
 from yapf.yapflib import format_token
 
 

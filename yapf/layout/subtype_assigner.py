@@ -143,6 +143,9 @@ class _SubtypeAssigner(visitor.LayoutVisitor):
       if isinstance(child, layout_tree.Leaf) and child.value == '*':
         _AppendTokenSubtype(child, subtypes.UNARY_OPERATOR)
         _AppendTokenSubtype(child, subtypes.VARARGS_STAR)
+      elif isinstance(child, layout_tree.Leaf) and child.value == '**':
+        # A parameter specification in a type parameter list.
+        _AppendTokenSubtype(child, subtypes.KWARGS_STAR_STAR)
 
   def Visit_expr(self, node):  # pylint: disable=invalid-name
     for child in node.children:
