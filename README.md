@@ -365,6 +365,8 @@ these and leaves the file alone:
 * The `<>` operator after `from __future__ import barry_as_FLUFL`.
 * Indentation that reaches the same column with different characters, such as a
   tab in one line and a space and a tab in the next one.
+* A line with nothing but a backslash in front of a statement, if there is such a
+  line inside of a string or statement as well.
 
 The contents of strings, including f-strings, are not formatted.
 

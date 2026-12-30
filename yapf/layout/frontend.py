@@ -45,6 +45,7 @@ _OPERATORS = tuple(sorted(token.EXACT_TOKEN_TYPES, key=len, reverse=True))
 # LibCST (1.9.0 and 1.10.0) loses whitespace in front of the colon of 'except'
 # clauses without 'as' and after the conversion in f"{x!r }". It also loses form
 # feeds in front of statements, and some backslashes.
+_ANY_WHITESPACE = re.compile(r'\s')
 _LOSABLE_WHITESPACE = re.compile(r'[ \t\f]')
 _LOSABLE_WHITESPACE_OR_BACKSLASH = re.compile(r'[ \t\f]|\\\r?\n')
 _BACKSLASH_LINES = re.compile(r'^(?:[ \t\f]*\\\r?\n)+[ \t\f]*(?=[^ \t\f])',
@@ -131,8 +132,10 @@ class _Emissions(CodegenState):
   def _RestoreWhitespace(self, value):
     """Emit the source's whitespace up to value if LibCST left it out."""
     source, end = self.source, self.offset
+    # Line breaks can also get lost in the replacement field of an f-string.
+    losable = _ANY_WHITESPACE if self.opaque else self.losable
     while not source.startswith(value, end):
-      match = self.losable.match(source, end)
+      match = losable.match(source, end)
       if match is None:
         self.lost_line = self.line
         self.source = None
@@ -338,6 +341,7 @@ class _DeepStack:
   def Run(self, function, argument):
     """Return function(argument), or raise its exception."""
     outcome = {}
+    done = threading.Event()
 
     def _Target():
       try:
@@ -351,6 +355,7 @@ class _DeepStack:
       finally:
         with self._lock:
           self._Leave()
+        done.set()
 
     # Not a daemon: exiting while LibCST's native code runs, for example after a
     # KeyboardInterrupt, would abort the process in Python 3.9.
@@ -369,6 +374,8 @@ class _DeepStack:
         threading.stack_size(stack_size)
     if thread is None:
       return function(argument)
+    # Interrupting join() makes Python 3.9 and 3.10 forget the running thread.
+    done.wait()
     thread.join()
     try:
       if 'error' in outcome:

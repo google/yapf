@@ -288,6 +288,10 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
     source = 'x = f"{a!r :>5}{b!s  }"\n'
     self.assertEqual(source, yapf_api.FormatCode(source)[0])
 
+  def testLineBreakAfterConversionInFString(self):
+    source = 'y = f"""{\n    a!r\n}"""\nz = f"""\n{f(\n a)!r\n  } b"""\n'
+    self.assertEqual(source, yapf_api.FormatCode(source)[0])
+
   def testBackslashOnlyLinesAndComments(self):
     self.assertStable('x\n# c\n\\\ny\n', 'x\n# c\n\ny\n')
     self.assertStable('x\n\\\n# c\ny\n', 'x\n\n# c\ny\n')
