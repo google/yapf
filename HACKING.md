@@ -93,7 +93,7 @@ lexes or parses source, and it never changes the LibCST module.
   the global recursion limit while it handles a file that needs it. On Python 3.9
   and 3.10, an endless recursion in another thread at that moment overflows its
   stack instead of raising `RecursionError`. Python 3.12 and 3.13 raise
-  `RecursionError` above about 5000 nested nodes.
+  `RecursionError` above about 5000 nested nodes, or 1500 on Windows.
 
 ### LibCST versions
 

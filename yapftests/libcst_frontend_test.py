@@ -503,7 +503,7 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
 
   def testDeepStackIsThreadSafe(self):
     limit = sys.getrecursionlimit()
-    sources = ['x = ' + ' + '.join('a' * n) for n in (600, 900, 1500, 700)] * 2
+    sources = ['x = ' + ' + '.join('a' * n) for n in (600, 900, 1200, 700)] * 2
     with futures.ThreadPoolExecutor(4) as executor:
       trees = list(executor.map(frontend.ParseCode, sources))
     self.assertEqual([source + '\n' for source in sources],

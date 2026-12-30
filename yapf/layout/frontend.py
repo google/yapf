@@ -307,7 +307,7 @@ class _Emissions(CodegenState):
 # found in generated code, exceed Python's default recursion limit, and a few
 # thousand overflow the usual stack, which ends the process.
 # Python 3.12 and 3.13 have a fixed limit of their own, which allows for about
-# 5000 nested nodes.
+# 5000 nested nodes, or 1500 on Windows.
 _RECURSION_LIMIT = 50000
 # Only reserved; memory is used on demand. Windows needs less than 256 MB.
 _STACK_SIZE = 240 * 1024 * 1024
