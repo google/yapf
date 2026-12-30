@@ -253,6 +253,41 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
       with self.subTest(source=source):
         self.assertEqual(expected, yapf_api.FormatCode(source)[0])
 
+  def testBackslashOnlyLineAfterDedent(self):
+    source = 'if x:\n    if y:\n        a\n    \\\n    b=1\n\\\nelse:\n    c\n'
+    expected = 'if x:\n    if y:\n        a\n\n    b{}1\n\nelse:\n    c\n'
+    self.assertStable(source, expected.format(' = '))
+    self.assertStable(source, expected.format('='), lines=[(1, 1)])
+    self.assertStable('# yapf: disable\n' + source,
+                      '# yapf: disable\n' + expected.format('='))
+
+  def testBackslashInFrontOfEmptyLine(self):
+    self.assertStable('@d \\\n\ndef f(): pass\n', '@d\ndef f():\n    pass\n')
+    self.assertStable('x=1 \\\n\ny=1\n', 'x = 1\n\ny = 1\n')
+
+  def testContinuationsInDefinitions(self):
+    for source in ('def f{}(a:int,b=1){}->{}int: pass\n',
+                   'def f{}[T]{}(a:T)->{}T: pass\n',
+                   'async def f{}({}a:int,{}b=1): pass\n',
+                   'class C{}[T]{}(A,{}b=c): pass\n'):
+      for gap in range(4):
+        gaps = [' \\\n  ' if gap in (i, 3) else '' for i in range(3)]
+        for style in ('pep8', 'google', 'yapf', 'facebook'):
+          with self.subTest(source=source, gap=gap, style=style):
+            self.assertStable(source.format(*gaps), style_config=style)
+
+  def testContinuationInDictionaryValue(self):
+    source = 'x = {a: \\\n b, **c}\n'
+    for style in ('pep8', 'google', 'yapf', 'facebook'):
+      with self.subTest(style=style):
+        result = yapf_api.FormatCode(source, style_config=style)[0]
+        self.assertEqual(
+            ast.dump(ast.parse(source)), ast.dump(ast.parse(result)))
+
+  def testWhitespaceAfterConversionInFString(self):
+    source = 'x = f"{a!r :>5}{b!s  }"\n'
+    self.assertEqual(source, yapf_api.FormatCode(source)[0])
+
   def testBackslashOnlyLinesAndComments(self):
     self.assertStable('x\n# c\n\\\ny\n', 'x\n# c\n\ny\n')
     self.assertStable('x\n\\\n# c\ny\n', 'x\n\n# c\ny\n')
@@ -390,7 +425,7 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
   def testBackslashAtEndOfFile(self):
     self.assertStable('x=1\n \\\n  \n', 'x = 1\n')
     self.assertStable('x=1 \\\n\n', 'x = 1\n')
-    self.assertStable('x = 1 \\\n\ny=1\n', 'x = 1 \\\n\ny = 1\n')
+    self.assertStable('x = 1 \\\n\ny=1\n', 'x = 1\n\ny = 1\n')
     self.assertStable('x = 1 \\\n  # c\n', 'x = 1 \\\n  # c\n')
     self.assertStable('x=1\n# \\\n \\\n  \n', 'x = 1\n# \\\n')
 

@@ -43,7 +43,8 @@ class UnsupportedSyntaxError(SyntaxError):
 
 _OPERATORS = tuple(sorted(token.EXACT_TOKEN_TYPES, key=len, reverse=True))
 # LibCST (1.9.0 and 1.10.0) loses whitespace in front of the colon of 'except'
-# clauses without 'as', form feeds in front of statements, and some backslashes.
+# clauses without 'as' and after the conversion in f"{x!r }". It also loses form
+# feeds in front of statements, and some backslashes.
 _LOSABLE_WHITESPACE = re.compile(r'[ \t\f]')
 _LOSABLE_WHITESPACE_OR_BACKSLASH = re.compile(r'[ \t\f]|\\\r?\n')
 _BACKSLASH_LINES = re.compile(r'^(?:[ \t\f]*\\\r?\n)+[ \t\f]*(?=[^ \t\f])',
@@ -54,6 +55,8 @@ _NUMBER_NODES = frozenset({cst.Integer, cst.Float, cst.Imaginary})
 _STRING_NODES = frozenset(
     {cst.SimpleString, cst.FormattedString, cst.TemplatedString})
 _BETWEEN_STATEMENTS = frozenset({token.NEWLINE, token.INDENT, token.DEDENT})
+_REPLACEMENT_FIELDS = frozenset(
+    {cst.FormattedStringExpression, cst.TemplatedStringExpression})
 _NO_CONTEXT = nullcontext()
 _WORD_OR_SPACE = re.compile(r'\s+|\w+')
 _NAME_TYPES = {'async': token.ASYNC, 'await': token.AWAIT}
@@ -142,7 +145,8 @@ class _Emissions(CodegenState):
     lost = self.source[self.offset:end]
     if lost:
       self.tokens.append(lost)
-      self.pending += lost
+      if not self.opaque:
+        self.pending += lost
       self._AdvancePosition(lost)
       self.offset = end
 
@@ -180,11 +184,16 @@ class _Emissions(CodegenState):
     # A string leaf is created after its (possibly multi-line) text has been
     # emitted, so its start is passed in instead of being the current position.
     position = position or (self.line, self.column)
-    if '\\' in self.pending and kind not in (token.NEWLINE, token.DEDENT) and (
-        not self.leaves or self.leaves[-1].type in _BETWEEN_STATEMENTS):
-      # A backslash in front of a statement does nothing. Keeping it in place
-      # would be fragile: its indentation counts instead of the statement's.
-      self.pending = _BlankBackslashLines(self.pending)
+    if '\\' in self.pending:
+      if kind == token.NEWLINE:
+        # The statement continues on an empty line, which formatting may remove.
+        if '#' not in self.pending:
+          self.pending = ''
+      elif kind != token.DEDENT and (not self.leaves or self.leaves[-1].type
+                                     in _BETWEEN_STATEMENTS):
+        # A backslash in front of a statement does nothing. Keeping it in place
+        # would be fragile: its indentation counts instead of the statement's.
+        self.pending = _BlankBackslashLines(self.pending)
     if self.pending_indent is not None:
       # Whole lines in front of the first statement belong to the indent.
       indent, self.pending_indent = self.pending_indent, None
@@ -214,7 +223,7 @@ class _Emissions(CodegenState):
     if self.source is not None:
       if self.source.startswith(value, self.offset):
         self.offset += len(value)
-      elif self.opaque:
+      elif self.opaque and type(self.stack[-1]) not in _REPLACEMENT_FIELDS:
         self.lost_line, self.source = self.line, None
       else:
         self._RestoreWhitespace(value)
@@ -343,7 +352,9 @@ class _DeepStack:
         with self._lock:
           self._Leave()
 
-    thread = threading.Thread(target=_Target, daemon=True)
+    # Not a daemon: exiting while LibCST's native code runs, for example after a
+    # KeyboardInterrupt, would abort the process in Python 3.9.
+    thread = threading.Thread(target=_Target)
     with self._lock:
       stack_size = threading.stack_size()
       self._active += 1
@@ -499,28 +510,12 @@ def LowerModule(module):
   return _Lower(module, _Emit(module))
 
 
-def _DropFinalContinuations(state):
-  """Drop backslashes that only continue to the empty end of the file.
-
-  They are valid if an empty line follows, but formatting removes that line.
-  """
-  state.pending = _BlankBackslashLines(state.pending)
-  if state.pending.strip():
-    return
-  for leaf in reversed(state.leaves):
-    if leaf.type == token.NEWLINE:
-      if '\\' in leaf.prefix and '#' not in leaf.prefix:
-        leaf.prefix = ''
-      return
-
-
 def _Lower(module, state):
   if state.shared_nodes:
     # Hand-built CSTs can reuse immutable nodes in several source positions.
     # Parsed modules normally have unique identities; clone only when needed.
     module = module.deep_clone()
     state = _Emit(module)
-  _DropFinalContinuations(state)
   state._AddLeaf(token.ENDMARKER, '')
   try:
     result = _Lowering(state).Lower(module)

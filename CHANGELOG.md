@@ -24,10 +24,11 @@
   [the README](README.md#python-features-not-yet-supported).
 
 ### Fixed
-- Don't hang on a comment followed by a line with nothing but a backslash. Such
-  a line in front of a statement becomes an empty line instead of being kept,
-  which could give invalid code.
-- Don't leave a backslash at the end of the file.
+- Remove backslashes that do nothing: on a line of their own in front of a
+  statement, or at the end of a statement with an empty line after it. Keeping
+  them could give invalid code, or hang after a comment.
+- Don't crash on a backslash in front of the parameters of a function, or of a
+  value in a dictionary.
 - Don't change nested quotes in f-strings.
 
 ### Removed

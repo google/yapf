@@ -20,6 +20,7 @@ Pull them out and make it into nodes of their own.
 """
 
 from yapf.layout import tree as layout_tree
+from yapf.layout import utils
 from yapf.yapflib import format_token
 
 
@@ -41,11 +42,17 @@ def AttachContinuations(tree):
             value=node.prefix,
             context=('', (new_lineno, 0)))
       return None
+    first_continuation = None
     num_inserted = 0
     for index, child in enumerate(node.children[:]):
       continuation_node = RecSplicer(child)
       if continuation_node:
-        node.children.insert(index + num_inserted, continuation_node)
+        if index == 0 and utils.NodeName(node) == 'parameters':
+          # The opening bracket has to stay the first child.
+          first_continuation = continuation_node
+          continue
+        node.insert_child(index + num_inserted, continuation_node)
         num_inserted += 1
+    return first_continuation
 
   RecSplicer(tree)

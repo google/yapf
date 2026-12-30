@@ -354,8 +354,9 @@ def _IdentifyParameterLists(line):
     # Identify parameter list objects.
     if subtypes.FUNC_DEF in tok.subtypes:
       opening = tok.next_token
-      if opening.value == '[':  # Skip the type parameters.
-        opening = opening.matching_bracket.next_token
+      while opening.value == '[' or opening.is_continuation:
+        # Skip the type parameters.
+        opening = (opening.matching_bracket or opening).next_token
       assert opening.value == '('
       func_stack.append(opening)
       continue
