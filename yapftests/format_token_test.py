@@ -91,6 +91,14 @@ class FormatTokenTest(yapf_test_helper.YAPFTest):
         pytree.Leaf(token.STRING, 'r"""hello"""'), 'STRING')
     self.assertTrue(tok.is_multiline_string)
 
+    for value, expected in (("f'{\na}'", True), ("Rt'{\na}'", True),
+                            ("f'{a}'", False), ("'a\\\nb'",
+                                                False), ("rb'a\\\nb'", False)):
+      with self.subTest(value=value):
+        tok = format_token.FormatToken(
+            pytree.Leaf(token.STRING, value), 'STRING')
+        self.assertIs(tok.is_multiline_string, expected)
+
 
 if __name__ == '__main__':
   unittest.main()

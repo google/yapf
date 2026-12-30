@@ -29,6 +29,8 @@ CONTINUATION = token.N_TOKENS
 _OPENING_BRACKETS = frozenset({'(', '[', '{'})
 _CLOSING_BRACKETS = frozenset({')', ']', '}'})
 
+_INTERPOLATED_STRING_RE = re.compile(r'(?i:[ft]r?|r[ft])["\']')
+
 
 def _TabbedContinuationAlignPadding(spaces, align_style, tab_width):
   """Build padding string for continuation alignment in tabbed indentation.
@@ -278,8 +280,32 @@ class FormatToken(object):
     return self.type == CONTINUATION
 
   @property
+  def next_non_continuation(self):
+    """The next token that isn't a backslash continuation, or None."""
+    token = self.next_token
+    while token and token.is_continuation:
+      token = token.next_token
+    return token
+
+  @property
+  def previous_non_continuation(self):
+    """The previous token that isn't a backslash continuation, or None."""
+    token = self.previous_token
+    while token and token.is_continuation:
+      token = token.previous_token
+    return token
+
+  @property
   @lru_cache()
   def is_keyword(self):
+    if (self.value == 'type' and self.node.parent is not None and
+        type_repr(self.node.parent.type) == 'type_stmt' and
+        self.node is self.node.parent.children[0]):
+      return True
+    if (self.value == 'lazy' and self.node.parent is not None and
+        type_repr(self.node.parent.type) == 'lazy_import' and
+        self.node is self.node.parent.children[0]):
+      return True
     return keyword.iskeyword(
         self.value) or (self.value == 'match' and
                         type_repr(self.node.parent.type) == 'match_stmt') or (
@@ -303,11 +329,16 @@ class FormatToken(object):
     """Test if this string is a multiline string.
 
     Returns:
-      A multiline string always ends with triple quotes, so if it is a string
-      token, inspect the last 3 characters and return True if it is a triple
-      double or triple single quote mark.
+      True for every triple-quoted string, even if it is on one line, and for a
+      single-quoted f-string or t-string that contains a newline, which PEP 701
+      permits inside a replacement field.
     """
-    return self.is_string and self.value.endswith(('"""', "'''"))
+    if not self.is_string:
+      return False
+    if self.value.endswith(('"""', "'''")):
+      return True
+    return ('\n' in self.value and
+            _INTERPOLATED_STRING_RE.match(self.value) is not None)
 
   @property
   def is_docstring(self):

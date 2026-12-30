@@ -257,18 +257,19 @@ class PyTreeUnwrapper(pytree_visitor.PyTreeVisitor):
   def Visit_with_stmt(self, node):  # pylint: disable=invalid-name
     self._VisitCompoundStatement(node, self._WITH_STMT_ELEMS)
 
-  _MATCH_STMT_ELEMS = frozenset({'match', 'case'})
+  # 'match' and 'case' are soft keywords: only the first child of these nodes is
+  # the keyword. The subject or pattern can be a plain name with the same value,
+  # as in 'match match:', and must not start a new logical line.
 
   def Visit_match_stmt(self, node):  # pylint: disable=invalid-name
-    self._VisitCompoundStatement(node, self._MATCH_STMT_ELEMS)
+    self._StartNewLine()
+    self.DefaultNodeVisit(node)
 
   # case_block refers to the grammar element name in Grammar.txt
-  _CASE_BLOCK_ELEMS = frozenset({'case'})
-
-  def Visit_case_block(self, node):
+  def Visit_case_block(self, node):  # pylint: disable=invalid-name
     self._cur_depth += 1
     self._StartNewLine()
-    self._VisitCompoundStatement(node, self._CASE_BLOCK_ELEMS)
+    self.DefaultNodeVisit(node)
     self._cur_depth -= 1
 
   def Visit_suite(self, node):  # pylint: disable=invalid-name
@@ -296,6 +297,10 @@ class PyTreeUnwrapper(pytree_visitor.PyTreeVisitor):
     self.DefaultNodeVisit(node)
 
   def Visit_arglist(self, node):  # pylint: disable=invalid-name
+    _DetermineMustSplitAnnotation(node)
+    self.DefaultNodeVisit(node)
+
+  def Visit_typeparamslist(self, node):  # pylint: disable=invalid-name
     _DetermineMustSplitAnnotation(node)
     self.DefaultNodeVisit(node)
 
@@ -365,8 +370,11 @@ def _IdentifyParameterLists(line):
   for tok in line.tokens:
     # Identify parameter list objects.
     if subtypes.FUNC_DEF in tok.subtypes:
-      assert tok.next_token.value == '('
-      func_stack.append(tok.next_token)
+      opening = tok.next_non_continuation
+      if opening.value == '[':
+        opening = opening.matching_bracket.next_non_continuation
+      assert opening.value == '('
+      func_stack.append(opening)
       continue
 
     if func_stack and tok.value == ')':

@@ -21,7 +21,10 @@ Pull them out and make it into nodes of their own.
 
 from yapf_third_party._ylib2to3 import pytree
 
+from yapf.pytree import pytree_utils
 from yapf.yapflib import format_token
+
+_NODES_STARTING_WITH_BRACKET = frozenset({'parameters', 'typeparams'})
 
 
 def SpliceContinuations(tree):
@@ -42,11 +45,19 @@ def SpliceContinuations(tree):
             value=node.prefix,
             context=('', (new_lineno, 0)))
       return None
+    leading_continuation = None
     num_inserted = 0
     for index, child in enumerate(node.children[:]):
       continuation_node = RecSplicer(child)
       if continuation_node:
+        if (index == 0 and
+            pytree_utils.NodeName(node) in _NODES_STARTING_WITH_BRACKET):
+          # Put the marker before the node, so that the node's first child is
+          # still its opening bracket.
+          leading_continuation = continuation_node
+          continue
         node.children.insert(index + num_inserted, continuation_node)
         num_inserted += 1
+    return leading_continuation
 
   RecSplicer(tree)

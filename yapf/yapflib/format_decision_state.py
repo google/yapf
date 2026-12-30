@@ -1182,7 +1182,9 @@ def _LastTokenInLine(current):
 
 
 def _IsFunctionDefinition(current):
-  prev = current.previous_token
+  prev = current.previous_non_continuation
+  if prev and prev.value == ']' and prev.matching_bracket:
+    prev = prev.matching_bracket.previous_non_continuation
   return current.value == '(' and prev and subtypes.FUNC_DEF in prev.subtypes
 
 

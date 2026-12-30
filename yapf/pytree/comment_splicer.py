@@ -245,7 +245,8 @@ def _CreateCommentsFromPrefix(comment_prefix,
           pygram.python_symbols.simple_stmt, [comment_leaf])
       comments.append(comment_node)
 
-    while index < len(lines) and not lines[index].lstrip():
+    # Skip blank lines, and lines with only a backslash continuation.
+    while index < len(lines) and not lines[index].lstrip().startswith('#'):
       index += 1
 
   return comments

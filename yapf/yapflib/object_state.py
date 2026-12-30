@@ -114,7 +114,7 @@ class ParameterListState(object):
 
   @property
   def has_typed_return(self):
-    return self.closing_bracket.next_token.value == '->'
+    return self.closing_bracket.next_non_continuation.value == '->'
 
   @property
   @lru_cache()
@@ -126,7 +126,7 @@ class ParameterListState(object):
   def ends_in_comma(self):
     if not self.parameters:
       return False
-    return self.parameters[-1].last_token.next_token.value == ','
+    return self.parameters[-1].last_token.next_non_continuation.value == ','
 
   @property
   @lru_cache()
