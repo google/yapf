@@ -81,6 +81,22 @@ class TestsForStyleConfig(yapf_test_helper.YAPFTest):
       style.SetGlobalStyle(style.CreatePEP8Style())
       style.DEFAULT_STYLE = self.current_style
 
+  def testPowerSpacingWithSelectedUnarySigns(self):
+    try:
+      for sign in ('-', '+'):
+        with self.subTest(sign=sign):
+          config = style.CreatePEP8Style()
+          config['NO_SPACES_AROUND_SELECTED_BINARY_OPERATORS'] = {sign}
+          config['SPACES_AROUND_POWER_OPERATOR'] = True
+          style.SetGlobalStyle(config)
+          code = 'a=x**' + sign + '2\n'
+          expected = 'a = x ** ' + sign + '2\n'
+          llines = yapf_test_helper.ParseAndUnwrap(code)
+          self.assertCodeEqual(expected, reformatter.Reformat(llines))
+    finally:
+      style.SetGlobalStyle(style.CreatePEP8Style())
+      style.DEFAULT_STYLE = self.current_style
+
   def testOperatorPrecedenceStyle(self):
     try:
       pep8_with_precedence = style.CreatePEP8Style()
