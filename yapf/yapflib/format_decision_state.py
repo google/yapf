@@ -938,8 +938,12 @@ class FormatDecisionState(object):
       return column
     align_style = style.Get('CONTINUATION_ALIGN_STYLE')
     if align_style == 'FIXED':
-      return ((self.line.depth * style.Get('INDENT_WIDTH')) +
-              style.Get('CONTINUATION_INDENT_WIDTH'))
+      indent = self.line.depth * style.Get('INDENT_WIDTH')
+      if self.paren_level > 1:
+        # Use the indent of the line containing the nested opener. Multiple
+        # brackets on the same line still need only one continuation indent.
+        indent = self.stack[-2].last_space
+      return indent + style.Get('CONTINUATION_INDENT_WIDTH')
     if align_style == 'VALIGN-RIGHT':
       indent_width = style.Get('INDENT_WIDTH')
       return indent_width * int((column + indent_width - 1) / indent_width)

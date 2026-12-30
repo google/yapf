@@ -1392,6 +1392,57 @@ def foo_function(arg1, arg2,
           expected_formatted_code,
           extra_options=['--style={0}'.format(stylepath)])
 
+  def testFixedIndentForNestedDictionary(self):
+    code = textwrap.dedent("""\
+        def table():
+            return {
+                'options': {
+                    'first': 1,
+                    'second': 2,
+                },
+                'tail': 3,
+            }
+    """)
+    self.assertYapfReformats(
+        code,
+        code,
+        extra_options=[
+            '--style={based_on_style:pep8,'
+            'continuation_align_style:fixed}'
+        ])
+
+  def testFixedIndentForNestedContainersWithTabs(self):
+    code = "rows = [{'a': 1, 'b': 2,},]\n"
+    expected = ("rows = [\n"
+                "\t\t{\n"
+                "\t\t\t\t'a': 1,\n"
+                "\t\t\t\t'b': 2,\n"
+                "\t\t},\n"
+                "]\n")
+    self.assertYapfReformats(
+        code,
+        expected,
+        extra_options=[
+            '--style={based_on_style:pep8,use_tabs:true,'
+            'continuation_indent_width:8,'
+            'continuation_align_style:fixed}'
+        ])
+
+  def testFixedIndentForScopesOpeningOnSameLine(self):
+    code = textwrap.dedent("""\
+        x = outer(inner({
+            'first': 1,
+            'second': 2,
+        }))
+    """)
+    self.assertYapfReformats(
+        code,
+        code,
+        extra_options=[
+            '--style={based_on_style:pep8,'
+            'continuation_align_style:fixed}'
+        ])
+
   def testUseSpacesContinuationAlignStyleVAlignRight(self):
     unformatted_code = textwrap.dedent("""\
         def foo_function(arg1, arg2, arg3):
