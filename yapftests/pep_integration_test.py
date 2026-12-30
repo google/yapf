@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Regression coverage for the combined PEP features, including exact output and stability."""
+"""Tests for the combination of the PEP features."""
 
 import ast
 import sys
@@ -73,6 +73,29 @@ class PepIntegrationTest(unittest.TestCase):
     for source in sources:
       with self.subTest(source=source):
         self.assertFormatting(source)
+
+  def testBackslashContinuationsAroundTypeParameters(self):
+    for source in ('def f \\\n(x):\n    pass\n',
+                   'def f \\\n[T](x):\n    pass\n',
+                   'def f[T] \\\n(x):\n    pass\n',
+                   'class A \\\n[T] \\\n(B):\n    pass\n'):
+      for style in ('pep8', 'facebook', '{column_limit: 8}'):
+        with self.subTest(source=source, style=style):
+          self.assertFormatting(source, source, style=style)
+
+  def testBracesAfterNestedFormatSpecField(self):
+    # In a format spec, CPython reads '{{' as text only after a nested field.
+    for literal in ('f"{x:{y}{{}"', 't"{x:{y}{{}"', "f'{x:{y}a{{b}'",
+                    'f"{x:{{1: 2}[1]}}"'):
+      with self.subTest(literal=literal):
+        self.assertFormatting('x=%s\n' % literal, 'x = %s\n' % literal)
+
+  def testMatchKeywordsAsSubjectAndPattern(self):
+    for subject in ('match', 'case', 'type', 'lazy'):
+      with self.subTest(subject=subject):
+        self.assertFormatting(
+            'match %s:\n case %s: pass\n' % (subject, subject),
+            'match %s:\n    case %s:\n        pass\n' % (subject, subject))
 
   def testRangeFormattingAcrossNewSyntax(self):
     source = ('type Alias[T=int]=list[T]\nresult=t"{value # field\n}"\n'

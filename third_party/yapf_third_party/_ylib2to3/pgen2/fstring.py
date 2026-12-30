@@ -187,6 +187,7 @@ class _Scanner:
         self.column = name.end() if name else self.column + 1
 
   def scan_format_spec(self, quote, raw):
+    after_field = False
     while True:
       char = self.peek()
       if self.line.startswith(quote, self.column):
@@ -199,8 +200,13 @@ class _Scanner:
       if char == '{':
         # Unlike literal text, format specs do not escape doubled braces.
         # For example, {{}} here is a replacement field containing a dict.
+        # CPython 3.12 and newer make an exception after a nested field.
+        if after_field and self.line.startswith('{{', self.column):
+          self.column += 2
+          continue
         self.column += 1
         self.scan_replacement(quote, raw)
+        after_field = True
       elif char == '\\':
         self.scan_escape(raw, True)
       else:

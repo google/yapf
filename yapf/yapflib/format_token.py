@@ -29,6 +29,8 @@ CONTINUATION = token.N_TOKENS
 _OPENING_BRACKETS = frozenset({'(', '[', '{'})
 _CLOSING_BRACKETS = frozenset({')', ']', '}'})
 
+_INTERPOLATED_STRING_RE = re.compile(r'(?i:[ft]r?|r[ft])["\']')
+
 
 def _TabbedContinuationAlignPadding(spaces, align_style, tab_width):
   """Build padding string for continuation alignment in tabbed indentation.
@@ -308,14 +310,19 @@ class FormatToken(object):
 
   @property
   def is_multiline_string(self):
-    """Recognize triple-quoted strings and strings with physical newlines.
+    """Test if this string is a multiline string.
 
-    PEP 701 permits newlines inside a single-quoted f-string field.
-    Preserve the existing treatment of one-line triple-quoted strings.
+    Returns:
+      True for every triple-quoted string, even if it is on one line, and for a
+      single-quoted f-string or t-string that contains a newline, which PEP 701
+      permits inside a replacement field.
     """
-    if self.is_string and '\n' in self.value:
+    if not self.is_string:
+      return False
+    if self.value.endswith(('"""', "'''")):
       return True
-    return self.is_string and self.value.endswith(('"""', "'''"))
+    return ('\n' in self.value and
+            _INTERPOLATED_STRING_RE.match(self.value) is not None)
 
   @property
   def is_docstring(self):

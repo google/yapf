@@ -364,9 +364,6 @@ optional arguments:
 Interpolated string literals, including replacement and debug expressions, are
 preserved verbatim; YAPF formats the surrounding code, not their contents.
 
-See [branch dependencies and validation](docs/pep-feature-branches.md) for the
-feature-branch layout and test limitations.
-
 ## Knobs
 
 #### `ALIGN_CLOSING_BRACKET_WITH_VISUAL_INDENT`

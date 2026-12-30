@@ -2,6 +2,38 @@
 # All notable changes to this project will be documented in this file.
 # This project adheres to [Semantic Versioning](http://semver.org/).
 
+## (0.44.0) UNRELEASED
+### Added
+- Support the syntax added in Python 3.12 to 3.15, independently of the Python
+  version that runs YAPF:
+  - [PEP 695](https://peps.python.org/pep-0695/) type parameter syntax
+  - [PEP 696](https://peps.python.org/pep-0696/) type parameter defaults
+  - [PEP 701](https://peps.python.org/pep-0701/) f-string syntax. The contents
+    of f-strings are preserved, not formatted.
+  - [PEP 750](https://peps.python.org/pep-0750/) template strings. The contents
+    of t-strings are preserved, not formatted.
+  - [PEP 758](https://peps.python.org/pep-0758/) `except` and `except*` without
+    parentheses
+  - [PEP 798](https://peps.python.org/pep-0798/) unpacking in comprehensions
+  - [PEP 810](https://peps.python.org/pep-0810/) explicit lazy imports
+### Changes
+- Format exception groups as `except* Error:`. Before, it was
+  `except * Error:`.
+- `--lines` now also formats a statement if the selected lines are inside a
+  multiline string at its end. Before, only the line where that string starts
+  selected the statement.
+### Fixed
+- Don't break `match match:` and `case case:` into two lines, which produced
+  invalid code.
+- Fix parsing of nested soft keywords, and quadratic run time in files with many
+  of them.
+- Fix a crash on a backslash continuation between a function's name and its
+  parameters.
+- Don't reuse the cached grammar of another checkout with the same YAPF version.
+- Replace a damaged grammar cache instead of failing on every run.
+- Report code that YAPF can't parse with its position instead of an
+  `IndexError` traceback.
+
 ## (0.41.0) UNRELEASED
 ### Added
 - New `DISABLE_SPLIT_LIST_WITH_COMMENT` flag.

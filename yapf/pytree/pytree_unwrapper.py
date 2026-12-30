@@ -257,18 +257,19 @@ class PyTreeUnwrapper(pytree_visitor.PyTreeVisitor):
   def Visit_with_stmt(self, node):  # pylint: disable=invalid-name
     self._VisitCompoundStatement(node, self._WITH_STMT_ELEMS)
 
-  _MATCH_STMT_ELEMS = frozenset({'match', 'case'})
+  # 'match' and 'case' are soft keywords: only the first child of these nodes is
+  # the keyword. The subject or pattern can be a plain name with the same value,
+  # as in 'match match:', and must not start a new logical line.
 
   def Visit_match_stmt(self, node):  # pylint: disable=invalid-name
-    self._VisitCompoundStatement(node, self._MATCH_STMT_ELEMS)
+    self._StartNewLine()
+    self.DefaultNodeVisit(node)
 
   # case_block refers to the grammar element name in Grammar.txt
-  _CASE_BLOCK_ELEMS = frozenset({'case'})
-
-  def Visit_case_block(self, node):
+  def Visit_case_block(self, node):  # pylint: disable=invalid-name
     self._cur_depth += 1
     self._StartNewLine()
-    self._VisitCompoundStatement(node, self._CASE_BLOCK_ELEMS)
+    self.DefaultNodeVisit(node)
     self._cur_depth -= 1
 
   def Visit_suite(self, node):  # pylint: disable=invalid-name
@@ -355,6 +356,14 @@ def _MatchBrackets(line):
         token.container_opening = bracket
 
 
+def _NextNonContinuation(tok):
+  """Return the next token, skipping backslash continuations."""
+  tok = tok.next_token
+  while tok.is_continuation:
+    tok = tok.next_token
+  return tok
+
+
 def _IdentifyParameterLists(line):
   """Visit the node to create a state for parameter lists.
 
@@ -369,9 +378,9 @@ def _IdentifyParameterLists(line):
   for tok in line.tokens:
     # Identify parameter list objects.
     if subtypes.FUNC_DEF in tok.subtypes:
-      opening = tok.next_token
+      opening = _NextNonContinuation(tok)
       if opening.value == '[':
-        opening = opening.matching_bracket.next_token
+        opening = _NextNonContinuation(opening.matching_bracket)
       assert opening.value == '('
       func_stack.append(opening)
       continue

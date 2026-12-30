@@ -14,14 +14,21 @@
 """Grammar cache entries must follow the contents, not checkout timestamps."""
 
 import os
-from pathlib import Path
+import pickle
+import subprocess
+import sys
 import tempfile
 import unittest
+import zipfile
+from pathlib import Path
 from unittest import mock
 
+import yapf_third_party
+
+import yapf
 from yapf.pytree import pytree_utils
 
-# Initialize YAPF before accessing its vendored driver (the driver imports YAPF).
+# Import YAPF before its vendored driver, which imports YAPF itself.
 driver = pytree_utils.driver
 
 
@@ -78,6 +85,47 @@ class GrammarCacheTest(unittest.TestCase):
       source.write_text("start: 'changed' NEWLINE ENDMARKER\n")
       grammar = driver.load_grammar(str(source), gp=str(target), force=True)
       self.assertIn('changed', grammar.keywords)
+
+  def testDamagedCacheIsReplaced(self):
+    with tempfile.TemporaryDirectory() as directory:
+      root = Path(directory)
+      source = root / 'Grammar.txt'
+      target = root / 'explicit.pickle'
+      source.write_text("start: 'original' NEWLINE ENDMARKER\n")
+      driver.load_grammar(str(source), gp=str(target))
+      intact = target.read_bytes()
+      for damaged in (b'', b'not a pickle', intact[:len(intact) // 2],
+                      pickle.dumps(None)):
+        with self.subTest(damaged=damaged[:12]):
+          target.write_bytes(damaged)
+          grammar = driver.load_grammar(str(source), gp=str(target))
+          self.assertIn('original', grammar.keywords)
+          self.assertEqual(intact, target.read_bytes())
+
+  def testImportFromZipArchive(self):
+    root = Path(yapf.__file__).parent
+    third_party = Path(yapf_third_party.__file__).parent
+    with tempfile.TemporaryDirectory() as directory:
+      archive = os.path.join(directory, 'yapf.zip')
+      with zipfile.ZipFile(archive, 'w') as target:
+        for package in (root, third_party):
+          for path in package.rglob('*'):
+            if path.suffix in ('.py', '.txt'):
+              target.write(str(path), str(path.relative_to(package.parent)))
+      environment = dict(
+          os.environ,
+          PYTHONPATH=os.pathsep.join([archive] + [p for p in sys.path if p]),
+          PYTHONDONTWRITEBYTECODE='1')
+      output = subprocess.check_output([
+          sys.executable, '-c',
+          'import yapf; from yapf.yapflib.yapf_api import FormatCode; '
+          'print(yapf.__file__); print(FormatCode("x=1\\n")[0])'
+      ],
+                                       cwd=directory,
+                                       env=environment,
+                                       universal_newlines=True)
+      self.assertIn('yapf.zip', output)
+      self.assertIn('x = 1', output)
 
 
 if __name__ == '__main__':

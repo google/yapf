@@ -525,8 +525,8 @@ def generate_tokens(readline):
             yield stashed
             stashed = None
           try:
-            value, epos, line, physical_lines = fstring.scan_interpolated_string(
-                readline, line, lnum, start)
+            value, epos, line, physical_lines = (
+                fstring.scan_interpolated_string(readline, line, lnum, start))
           except fstring.FStringError as error:
             raise TokenError(*error.args) from error
           lnum, pos = epos

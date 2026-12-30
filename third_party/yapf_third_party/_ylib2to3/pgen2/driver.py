@@ -229,7 +229,8 @@ def load_grammar(gt='Grammar.txt',
   try:
     with open(gt, 'rb') as source_file:
       source = source_file.read()
-  except FileNotFoundError:
+  except (FileNotFoundError, NotADirectoryError):
+    # Assume package data. A path inside a zip archive is "not a directory".
     gt_basename = os.path.basename(gt)
     source = pkgutil.get_data('yapf_third_party._ylib2to3', gt_basename)
     if source is None:
@@ -241,7 +242,17 @@ def load_grammar(gt='Grammar.txt',
   except OSError as err:
     logger.debug('OSError, could not check if newer: %s', err.args)
     newer = True
-  if force or not newer:
+  g = None
+  if newer and not force:
+    g = grammar.Grammar()
+    try:
+      g.load(gp)
+    except Exception as err:  # pylint: disable=broad-except
+      # Unpickling damaged data can raise almost anything. The cache is not
+      # vital, so replace it.
+      logger.debug('Could not load the cached grammar: %r', err)
+      g = None
+  if g is None:
     g = pgen.generate_grammar(grammar_text)
     if save:
       try:
@@ -250,9 +261,6 @@ def load_grammar(gt='Grammar.txt',
       except OSError:
         # Ignore error, caching is not vital.
         pass
-  else:
-    g = grammar.Grammar()
-    g.load(gp)
   return g
 
 

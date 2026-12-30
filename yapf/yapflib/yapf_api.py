@@ -283,7 +283,7 @@ def _MarkLinesToFormat(llines, lines):
   if lines:
     for uwline in llines:
       last_lineno = uwline.last.lineno
-      if uwline.last.is_multiline_string:
+      if uwline.last.is_string:
         # A selection inside an opaque string token still selects its statement.
         last_lineno += uwline.last.value.count('\n')
       uwline.disable = not lines.intersection(

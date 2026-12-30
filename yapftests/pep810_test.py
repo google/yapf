@@ -16,12 +16,12 @@
 import ast
 import sys
 import unittest
+
 from yapf_third_party._ylib2to3 import pytree
 from yapf_third_party._ylib2to3.pgen2 import token
 
-from yapf.yapflib import format_token
-
 from yapf.yapflib import errors
+from yapf.yapflib import format_token
 from yapf.yapflib.yapf_api import FormatCode
 
 
@@ -114,7 +114,7 @@ class Pep810Test(unittest.TestCase):
                     'lazy from json import dumps'):
       self.assertFormatting(
           keyword + '\nvalue=1\n', keyword + '\n\n\nvalue = 1\n', style=custom)
-    # An ordinary name must not become an import just because it is spelled lazy.
+    # An ordinary name must not become an import because it is spelled lazy.
     self.assertFormatting(
         'lazy=1\nvalue=2\n', 'lazy = 1\nvalue = 2\n', style=custom)
 

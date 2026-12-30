@@ -14,10 +14,10 @@
 """Regression coverage for PEP 750, including exact output and stability."""
 
 import ast
-import sys
-import unittest
 import io
 import itertools
+import sys
+import unittest
 
 from yapf_third_party._ylib2to3.pgen2 import token
 from yapf_third_party._ylib2to3.pgen2 import tokenize

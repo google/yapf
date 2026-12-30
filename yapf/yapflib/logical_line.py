@@ -299,7 +299,8 @@ def _SpaceRequiredBetween(left, right, is_line_disabled):
   if lval == 'except' and rval == '*':
     # The exception-group marker is attached to the except keyword.
     return False
-  if lval == '*' and left.previous_token and left.previous_token.value == 'except':
+  if (lval == '*' and left.previous_token and
+      left.previous_token.value == 'except'):
     return True
   if lval == ',' and rval == ':':
     # A PEP 758 exception list may end in a comma. Unlike a multidimensional
