@@ -25,10 +25,11 @@ classifiers = [
     'Programming Language :: Python :: 3.12',
     'Programming Language :: Python :: 3.13',
     'Programming Language :: Python :: 3.14',
+    'Programming Language :: Python :: 3.15',
     'Topic :: Software Development :: Libraries :: Python Modules',
     'Topic :: Software Development :: Quality Assurance',
 ]
-dependencies = ['libcst>=1.9.0,<1.10', 'platformdirs>=3.5.1', 'tomli>=2.0.1; python_version<"3.11"']
+dependencies = ['libcst>=1.9.0,<2', 'platformdirs>=3.5.1', 'tomli>=2.0.1; python_version<"3.11"']
 
 [project.scripts]
 yapf = "yapf:run_main"

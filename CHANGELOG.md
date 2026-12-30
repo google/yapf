@@ -2,25 +2,32 @@
 # All notable changes to this project will be documented in this file.
 # This project adheres to [Semantic Versioning](http://semver.org/).
 
-## LibCST migration (unreleased branch)
+## UNRELEASED
+### Added
+- Support for type aliases and type parameters (PEP 695 and PEP 696), starred
+  annotations of `*args` (PEP 646), nested quotes in f-strings (PEP 701),
+  `except` without parentheses (PEP 758), template strings (PEP 750), lazy
+  imports (PEP 810) and unpacking in comprehensions (PEP 798).
+- Support for Python 3.12 to 3.15.
+
 ### Changed
-- Use LibCST 1.9.x as the sole Python parser and lower its immutable CST into
-  a small mutable layout representation, retaining the existing formatting
-  policies and line-breaking algorithm.
-- Require Python 3.9 or newer. `FormatTree` now accepts `libcst.Module`.
+- Use [LibCST](https://github.com/Instagram/LibCST) 1.9 or newer as the sole
+  Python parser and lower its immutable CST into a small mutable layout
+  representation, retaining the existing formatting policies and line-breaking
+  algorithm. See [LIBCST_MIGRATION.md](LIBCST_MIGRATION.md).
+- Require Python 3.9 or newer.
+- `FormatTree` now accepts `libcst.Module`.
 - Report LibCST syntax diagnostics with filename, line, and column. Inputs
-  formerly admitted only by the legacy grammar may now be rejected.
+  formerly admitted only by the legacy grammar may now be rejected. So are a few
+  rare kinds of valid Python, such as a starred base class after a keyword
+  argument; see the
+  [known restrictions](LIBCST_MIGRATION.md#known-restrictions).
 
 ### Removed
 - Vendored `_ylib2to3`, its tokenizer, grammars, parser generator, fixer and
   pattern machinery, and grammar-cache handling.
 - The alternate AST/tokenize front end, `FormatAST`, and the old `yapf.pytree`
   package. Active layout passes now live in `yapf.layout`.
-
-### Fixed
-- Detect non-lossless parser round trips. Recover indented EOF comments
-  omitted by LibCST 1.9.0 using a verified sentinel parse; fail rather than
-  silently discarding source when recovery is not exact.
 
 ## (0.41.0) UNRELEASED
 ### Added

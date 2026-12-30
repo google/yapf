@@ -53,7 +53,7 @@ YAPF is supported by multiple editors via community extensions or plugins. See [
 
 ## Required Python versions
 
-This branch requires Python 3.9+ and LibCST 1.9.x. LibCST is installed with
+YAPF requires Python 3.9+ and LibCST 1.9 or newer. LibCST is installed with
 YAPF; running directly from a checkout still requires its dependencies.
 LibCST normally installs from a platform wheel. A source build requires Rust.
 
@@ -359,17 +359,13 @@ optional arguments:
 ```
 
 ## Python features not yet supported
-This migration ports the formatting behavior of the original `main`; it does
-not integrate the separate Python-syntax feature branches. In particular,
-type aliases and generic declarations are not yet lowered for formatting,
-even though LibCST recognizes their syntax. Unsupported CST constructs produce
-an explicit error rather than falling back to another parser. LibCST 1.9.0
-also rejects a valid starred class base placed after a keyword argument; see
-the [known compatibility restriction](LIBCST_MIGRATION.md#compatibility).
+YAPF accepts the syntax that the installed version of LibCST accepts. A few
+valid programs are rejected by LibCST and therefore by YAPF, with an error
+instead of output; see the
+[known restrictions](LIBCST_MIGRATION.md#known-restrictions).
 
 String literals, including f-strings recognized by LibCST, remain opaque to the
-layout engine: their contents are preserved, not reformatted. Do not infer full
-formatting support for a new Python feature solely from LibCST parsing it.
+layout engine: their contents are preserved, not reformatted.
 
 ## Knobs
 

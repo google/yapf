@@ -2,17 +2,11 @@
 
 ## Scope
 
-This branch starts at `main` commit
-`12005095296072751e3e4c1f33a047d41b0ce18d`. It ports the existing formatter;
-none of the separate PEP implementation or parser-fix branches is merged.
-The original main and all pre-existing branch tips remain unchanged.
-
-The formatter retains its layout search and style options. This is not a
-rewrite of the style engine or a promise that every syntax construct accepted
-by the dependency has a YAPF formatting rule. Type aliases and generic
-declarations, for example, are rejected explicitly by the layout adapter.
-String interiors stay verbatim. Incidental additional syntax acceptance by
-the upstream parser is not a separately implemented language feature.
+LibCST replaces the parser that YAPF used to vendor. The formatter retains its
+layout search and style options; this is not a rewrite of the style engine.
+Every statement and expression that LibCST 1.9.0 to 1.10.0 can represent has a
+layout rule. A node type that a later release adds is rejected explicitly by the
+layout adapter until it gets one. String interiors stay verbatim.
 
 ## Pipeline and ownership
 
@@ -76,37 +70,68 @@ unparenthesized generator followed by a comma. The stdin diagnostic test now
 checks the diagnostic location rather than the old parser's wording. No
 original test methods were dropped.
 
-One known valid-input regression remains in the dependency: LibCST 1.9.0
-rejects `class C(metaclass=M, *bases): pass`, although CPython and the original
-YAPF main accept it. Its class node separates bases from keyword arguments and
-its parser rejects a starred base after a keyword. This migration reports the
-parser error rather than retaining an alternate parser or silently reordering
-the header. The test suite records the restriction explicitly; the successful
-differential corpus is not a claim of universal input parity.
-
 The runtime minimum is Python 3.9. LibCST includes a native extension: ensure
 wheels exist in the package mirror for each interpreter/platform, or arrange
-a Rust source-build toolchain. Python 3.9 through 3.14 and the existing OS
-matrix are configured for CI; actual executed environments belong in the
-validation report, not an implied support claim.
+a Rust source-build toolchain. LibCST publishes wheels for Python 3.9 through
+3.15, the versions that YAPF's CI runs.
+
+## Known restrictions
+
+These programs are valid Python, but LibCST rejects them, or loses part of them,
+in every supported release (last checked: 1.10.0). YAPF reports an error and
+leaves the file alone rather than retaining an alternate parser or silently
+changing the source. The test suite records most of them.
+
+- `class C(metaclass=M, *bases): pass`. LibCST stores bases and keyword
+  arguments separately. The equivalent `class C(*bases, metaclass=M)` works.
+- A line that holds nothing but a backslash, directly in front of a statement.
+  LibCST 1.9.0 drops the line, 1.10.0 rejects it. Backslashes inside a
+  statement work.
+- `except E \` with the colon on the next line. LibCST loses the continuation.
+- `(x): int = 1`, with parentheses around an annotated name.
+- A comprehension with a line break between `async` and `for`.
+- The `<>` operator after `from __future__ import barry_as_FLUFL`.
+
+LibCST's native parser is recursive. Thousands of nested brackets, or tens of
+thousands of chained operators, can exhaust the stack and crash the interpreter
+instead of raising an exception. CPython refuses to compile such brackets as
+well. Don't format untrusted source in a process that has to survive it.
 
 ## Dependency contract and source preservation
 
-LibCST is constrained to `>=1.9.0,<1.10`. The emission adapter deliberately uses
-one private interface, `libcst._nodes.internal.CodegenState`, and module code
-generation hooks. That keeps all implicit punctuation observable without
-adding another Python tokenizer. These are not guaranteed-stable public
-interfaces. Before changing the dependency range, run the frontend contract
-tests, full suites, source/wheel tests, and differential corpus; inspect hook
-changes explicitly.
+The requirement is `libcst>=1.9.0,<2`.
 
-Every source parse must reproduce the normalized input exactly. A directly
-reproduced LibCST 1.9.0 bug can drop an indented comment at module EOF:
+- 1.9.0 is the oldest release with wheels and syntax support for all Python
+  versions that YAPF supports. It installs on each of them, so older releases
+  would not make YAPF available to anyone else.
+- There is no cap on the minor version. LibCST releases minor versions much more
+  often than YAPF is released, and YAPF is commonly installed next to linters
+  and codemods that need LibCST too. A cap would hold them all back, or make
+  the installation fail.
+- A new release that breaks the adapter causes an error, not a damaged file:
+  each file is checked for an exact round trip and for unchanged token identity
+  and order before it is formatted.
+- The next major version may change the public node classes, so it has to be
+  tested first.
+
+The emission adapter deliberately uses one private interface,
+`libcst._nodes.internal.CodegenState`, and module code generation hooks. That
+keeps all implicit punctuation observable without adding another Python
+tokenizer. Both are the same in 1.9.0 and 1.10.0, although 1.10.0 replaced the
+native parser. CI runs the test suite with the oldest supported and the newest
+release. When LibCST has a new release, also run the differential corpus and
+inspect hook changes explicitly.
+
+Every source parse must reproduce the normalized input exactly, with one
+exception: LibCST drops a form feed directly in front of a statement. YAPF
+regenerates indentation and has never kept these either.
+
+LibCST (1.9.0 and 1.10.0) can also drop an indented comment at module EOF:
 
 ```python
 import libcst
 source = "x=1\n # one\n # two\n"
-assert libcst.parse_module(source).code == source  # Fails in the supplied 1.9.0 wheel.
+assert libcst.parse_module(source).code == source  # Fails.
 ```
 
 Only after an otherwise successful but lossy parse, YAPF reparses with a final
@@ -116,6 +141,11 @@ exact source-text equality. This does not introduce a parser, change
 invalid source to valid source, or suppress errors. If recovery is not exact,
 formatting fails closed. An externally supplied `FormatTree` module cannot
 recover text that was already lost before the caller passed it to YAPF.
+
+LibCST nests `elif` clauses, operator chains, method chains and adjacent
+strings, and generates code recursively. If that exceeds the recursion limit,
+the front end runs once more in a thread with a larger stack and a raised limit.
+The limit is restored afterwards.
 
 ## Verification entry points
 
@@ -128,7 +158,6 @@ python -m pytest -q yapftests/libcst_frontend_test.py
 The migration tests cover emission and source positions, implicit punctuation,
 multi-token operators, shared-node modules, input immutability, comment
 recovery/fail-closed behavior, API/error boundaries, absence of obsolete
-packages, representative modern main-era syntax, and unchanged selection and
-disabled-region behavior. Existing formatter tests continue to exercise
-layout policy. Differential scripts and results are supplied in the external
-validation package; they do not ship in the runtime library.
+packages, modern syntax, a layout rule for every LibCST node, and unchanged
+selection and disabled-region behavior. Existing formatter tests continue to
+exercise layout policy.
