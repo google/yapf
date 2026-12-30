@@ -374,7 +374,8 @@ def _SpaceRequiredBetween(left, right, is_line_disabled):
   if left.is_binary_op or right.is_binary_op:
     # Enforce spaces around binary operators except the blocked ones.
     block_list = style.Get('NO_SPACES_AROUND_SELECTED_BINARY_OPERATORS')
-    if lval in block_list or rval in block_list:
+    if ((left.is_binary_op and lval in block_list) or
+        (right.is_binary_op and rval in block_list)):
       return False
     if lval == '**' or rval == '**':
       # Space around the "power" operator.
