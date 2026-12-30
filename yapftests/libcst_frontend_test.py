@@ -527,6 +527,10 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
       yapf_api.FormatCode(source, filename='deep.py')
     self.assertEqual(limit, sys.getrecursionlimit())
 
+  def testStackSizeIsValidOnWindows(self):
+    # threading.stack_size() rejects it otherwise, and long chains crash.
+    self.assertLess(frontend._STACK_SIZE, 256 * 1024 * 1024)
+
   def testWorksWithoutThreads(self):
     limit = sys.getrecursionlimit()
     with mock.patch.object(
