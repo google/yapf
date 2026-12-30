@@ -23,6 +23,13 @@
   argument; see the
   [known restrictions](LIBCST_MIGRATION.md#known-restrictions).
 
+### Fixed
+- Don't hang on a comment followed by a line with nothing but a backslash. Such
+  a line in front of a statement becomes an empty line instead of being kept,
+  which could give invalid code.
+- Don't leave a backslash at the end of the file.
+- Don't change nested quotes in f-strings.
+
 ### Removed
 - Vendored `_ylib2to3`, its tokenizer, grammars, parser generator, fixer and
   pattern machinery, and grammar-cache handling.

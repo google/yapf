@@ -44,14 +44,16 @@ class UnsupportedSyntaxError(SyntaxError):
 _OPERATORS = tuple(sorted(token.EXACT_TOKEN_TYPES, key=len, reverse=True))
 # LibCST (1.9.0 and 1.10.0) loses whitespace in front of the colon of 'except'
 # clauses without 'as', form feeds in front of statements, and some backslashes.
-_LOSABLE_WHITESPACE = re.compile(r'[ \t\f]|\\\r?\n')
-_BACKSLASH_LINE = re.compile(r'^(?:([ \t\f]+)\\\r?\n[ \t\f]*|\\\r?\n)(?!\Z)',
-                             re.MULTILINE)
+_LOSABLE_WHITESPACE = re.compile(r'[ \t\f]')
+_LOSABLE_WHITESPACE_OR_BACKSLASH = re.compile(r'[ \t\f]|\\\r?\n')
+_BACKSLASH_LINES = re.compile(r'^(?:[ \t\f]*\\\r?\n)+[ \t\f]*(?=[^ \t\f])',
+                              re.MULTILINE)
 _INDENT_BEFORE_FORM_FEED = re.compile(r'^[ \t\f]*\f', re.MULTILINE)
 _TRIVIA_NODES = frozenset({cst.Comment, cst.EmptyLine, cst.SimpleWhitespace})
 _NUMBER_NODES = frozenset({cst.Integer, cst.Float, cst.Imaginary})
 _STRING_NODES = frozenset(
     {cst.SimpleString, cst.FormattedString, cst.TemplatedString})
+_BETWEEN_STATEMENTS = frozenset({token.NEWLINE, token.INDENT, token.DEDENT})
 _NO_CONTEXT = nullcontext()
 _WORD_OR_SPACE = re.compile(r'\s+|\w+')
 _NAME_TYPES = {'async': token.ASYNC, 'await': token.AWAIT}
@@ -63,25 +65,6 @@ def _BlankBackslashLines(text):
     return text
   return '\n'.join(
       '' if line.strip() == '\\' else line for line in text.split('\n'))
-
-
-def _SplitPrefix(text):
-  """Split off the whole lines in front of a statement.
-
-  Returns:
-    The empty lines and comments, and the rest: the indentation, or everything
-    from a backslash that continues to the statement.
-  """
-  # Outside of a comment, there is nothing but whitespace and backslashes.
-  end_of_comments = text.find('\n', text.rfind('#')) + 1 if '#' in text else 0
-  lines = _BlankBackslashLines(text[:end_of_comments])
-  rest = text[end_of_comments:]
-  backslash = rest.find('\\')
-  if backslash < 0:
-    end = rest.rfind('\n') + 1
-    return lines + rest[:end], rest[end:]
-  end = rest.rfind('\n', 0, backslash) + 1
-  return lines + rest[:end], rest[backslash:]
 
 
 @functools.lru_cache(maxsize=1024)
@@ -124,7 +107,7 @@ class _Emissions(CodegenState):
   lost_line tells where the source and the generated code differ otherwise.
   """
 
-  def __init__(self, module, source=None):
+  def __init__(self, module, source=None, losable=None):
     super().__init__(module.default_indent, module.default_newline)
     self.leaves = []
     self.spans = {}
@@ -138,6 +121,7 @@ class _Emissions(CodegenState):
     self.pending_dedents = []
     self.shared_nodes = False
     self.source = source
+    self.losable = losable
     self.offset = 0
     self.lost_line = None
 
@@ -145,7 +129,7 @@ class _Emissions(CodegenState):
     """Emit the source's whitespace up to value if LibCST left it out."""
     source, end = self.source, self.offset
     while not source.startswith(value, end):
-      match = _LOSABLE_WHITESPACE.match(source, end)
+      match = self.losable.match(source, end)
       if match is None:
         self.lost_line = self.line
         self.source = None
@@ -168,7 +152,7 @@ class _Emissions(CodegenState):
       return
     end = self.offset
     while end < len(self.source):
-      match = _LOSABLE_WHITESPACE.match(self.source, end)
+      match = self.losable.match(self.source, end)
       if match is None:
         self.lost_line = self.line
         return
@@ -196,29 +180,25 @@ class _Emissions(CodegenState):
     # A string leaf is created after its (possibly multi-line) text has been
     # emitted, so its start is passed in instead of being the current position.
     position = position or (self.line, self.column)
+    if '\\' in self.pending and kind not in (token.NEWLINE, token.DEDENT) and (
+        not self.leaves or self.leaves[-1].type in _BETWEEN_STATEMENTS):
+      # A backslash in front of a statement does nothing. Keeping it in place
+      # would be fragile: its indentation counts instead of the statement's.
+      self.pending = _BlankBackslashLines(self.pending)
     if self.pending_indent is not None:
       # Whole lines in front of the first statement belong to the indent.
       indent, self.pending_indent = self.pending_indent, None
-      indent.prefix, self.pending = _SplitPrefix(self.pending)
-      indent.lineno = position[0] - self.pending.count('\n')
-      indent.column = 0
+      end = self.pending.rfind('\n') + 1
+      indent.prefix, self.pending = self.pending[:end], self.pending[end:]
+      indent.lineno, indent.column = position[0], 0
     elif self.pending_dedents and kind != token.DEDENT:
       # Dedents precede the next token. The first one holds all comments in
       # between, whatever their indentation; AttachComments distributes them.
-      if '#' in self.pending:
-        prefix, rest = _SplitPrefix(self.pending)
-        if '\\' not in rest:
-          prefix, rest = prefix + rest, ''
-        self.pending_dedents[0].prefix, self.pending = prefix, rest
-        position_of_dedent = (position[0] - rest.count('\n'), position[1])
-      else:
-        position_of_dedent = position
       for dedent in self.pending_dedents:
-        dedent.lineno, dedent.column = position_of_dedent
+        dedent.lineno, dedent.column = position
+      if '#' in self.pending:
+        self.pending_dedents[0].prefix, self.pending = self.pending, ''
       self.pending_dedents = []
-    elif '#' in self.pending and '\\' in self.pending and (
-        not self.leaves or self.leaves[-1].type == token.NEWLINE):
-      self.pending = ''.join(_SplitPrefix(self.pending))
     if kind == token.DEDENT:
       leaf = Leaf(kind, text, ('', position))
       self.pending_dedents.append(leaf)
@@ -293,10 +273,10 @@ class _Emissions(CodegenState):
     """Combine the tokens emitted in this context to a single string leaf."""
     if self.source is not None:
       end = self.offset
-      match = _LOSABLE_WHITESPACE.match(self.source, end)
+      match = self.losable.match(self.source, end)
       while match:
         end = match.end()
-        match = _LOSABLE_WHITESPACE.match(self.source, end)
+        match = self.losable.match(self.source, end)
       self._skip_to(end)
     start = len(self.tokens)
     position = (self.line, self.column)
@@ -405,19 +385,19 @@ def _LossyParseError(state):
                      ('<unknown>', state.lost_line, 1, None))
 
 
-def _Emit(module, source=None):
+def _Emit(module, source=None, losable=_LOSABLE_WHITESPACE_OR_BACKSLASH):
   """Generate module's code once, recording its tokens and node spans."""
-  state = _Emissions(module, source)
+  state = _Emissions(module, source, losable)
   module._codegen(state)
   state.finish()
   return state
 
 
-def _ParseAndCompare(code, source):
-  """Parse code and compare the result with source, except for whitespace."""
+def _ParseAndCompare(code, source, losable=_LOSABLE_WHITESPACE_OR_BACKSLASH):
+  """Parse code and compare the result with source, except for losable parts."""
   try:
     module = cst.parse_module(code)
-    state = _Emit(module, source)
+    state = _Emit(module, source, losable)
     if state.lost_line is None:
       return module, state
     # LibCST (1.9.0 and 1.10.0) can omit indented module-footer comments. Giving
@@ -435,41 +415,44 @@ def _ParseAndCompare(code, source):
     raise _LossyParseError(state)
   module = envelope.with_changes(
       body=envelope.body[:-1], footer=sentinel.leading_lines)
-  state = _Emit(module, source)
+  state = _Emit(module, source, losable)
   if state.lost_line is not None:
     raise _LossyParseError(state)
   return module, state
 
 
+def _FirstIndentation(match):
+  """Return the indentation that counts for lines joined by backslashes."""
+  for line in match.group().split('\\'):
+    indentation = line.lstrip('\r\n').rpartition('\f')[2]
+    if indentation:
+      return indentation
+  return ''
+
+
 def _SimplifyIndentation(code):
   """Remove what LibCST (1.9.0 and 1.10.0) can't handle in front of statements.
 
-  These are lines with nothing but a backslash, where the indentation in front
-  of the first backslash counts, and form feeds, which reset the indentation.
-  Lines in strings can't be told apart here, but since the result is compared
-  with the source, they only cause an error.
+  These are lines with nothing but a backslash, and form feeds, which reset the
+  indentation. Lines in strings can't be told apart here, but since the result
+  is compared with the source, they only cause an error.
   """
-  code = _INDENT_BEFORE_FORM_FEED.sub('', code)
-  simplified = _BACKSLASH_LINE.sub(r'\1', code)
-  while simplified != code:
-    code, simplified = simplified, _BACKSLASH_LINE.sub(r'\1', simplified)
-  return code
+  code = _BACKSLASH_LINES.sub(_FirstIndentation, code)
+  return _INDENT_BEFORE_FORM_FEED.sub('', code)
 
 
 def _ParseLossless(code):
   """Parse source; return the module and its emissions, which match exactly."""
   try:
-    try:
+    simplified = _SimplifyIndentation(code)
+    if simplified == code:
       return _ParseAndCompare(code, code)
+    try:
+      return _ParseAndCompare(simplified, code)
     except (cst.ParserSyntaxError, SyntaxError):
-      simplified = _SimplifyIndentation(code)
-      if simplified == code:
-        raise
-      try:
-        return _ParseAndCompare(simplified, code)
-      except (cst.ParserSyntaxError, SyntaxError):
-        pass
-      raise
+      # The change could have affected a string. But LibCST 1.9.0 gets the
+      # indentation wrong after a backslash, so it must not lose one now.
+      return _ParseAndCompare(code, code, _LOSABLE_WHITESPACE)
   except UnicodeEncodeError as exc:
     # A lone surrogate, which can't be passed to LibCST's native parser.
     line = code.count('\n', 0, exc.start) + 1

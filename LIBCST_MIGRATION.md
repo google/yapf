@@ -133,6 +133,10 @@ The adapter compares the generated code with the source as it goes, and puts
 lost whitespace and backslashes back as trivia, so that positions stay exact.
 Any other difference is an error.
 
+A line with nothing but a backslash in front of a statement has no effect except
+that its indentation counts instead of the statement's. YAPF turns it into an
+empty line. The previous parser kept it, which often gave invalid code.
+
 LibCST (1.9.0 and 1.10.0) can also drop an indented comment at module EOF:
 
 ```python

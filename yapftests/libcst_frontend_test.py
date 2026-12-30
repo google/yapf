@@ -229,25 +229,38 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
 
   def testBackslashOnlyLines(self):
     # LibCST 1.9.0 drops these lines or reports an error, 1.10.0 rejects them.
-    for source in ('x\n\\\ny\n', 'x\n\\\n\\\ny\n', '\\\nx\n'):
+    # They do nothing, so they become empty lines.
+    self.assertStable('x\n\\\ny\n', 'x\n\ny\n')
+    self.assertStable('x\n\\\n\\\ny\n', 'x\n\ny\n')
+    self.assertStable('\\\nx\n', 'x\n')
+    self.assertStable('\\\n\n\fx=1\n', 'x = 1\n')
+    self.assertStable('if a:\n    b=1\n\f\\\n    c=2\nd=3\n',
+                      'if a:\n    b = 1\n\n    c = 2\nd = 3\n')
+    self.assertStable('\\\n\nx = [\n# yapf: disable\n2,\n]\n',
+                      'x = [\n    # yapf: disable\n    2,\n]\n')
+
+  def testIndentationInFrontOfBackslash(self):
+    # The first indentation counts, not that of the statement. CPython 3.9 does
+    # not agree in all cases, so there is no comparison with its AST.
+    cases = (
+        ('if x:\n  \\\na\nb\n', 'if x:\n\n    a\nb\n'),
+        ('if x:\n  a\n  \\\nb\nc\n', 'if x:\n    a\n\n    b\nc\n'),
+        ('if x:\n    \\\n\\\n    a\n', 'if x:\n\n    a\n'),
+        ('if x:\n\\\n  \\\n      a\n  b\n', 'if x:\n\n    a\n    b\n'),
+        ('if x:\n    b\n\\\n# c\n\\\nd\n', 'if x:\n    b\n\n# c\n\nd\n'),
+    )
+    for source, expected in cases:
       with self.subTest(source=source):
-        self.assertStable(source, source)
-    if sys.version_info < (3, 10):
-      return  # CPython's own parser rejected the next one.
-    result = yapf_api.FormatCode('if x:\n  \\\n  a\nb\n')[0]
-    self.assertEqual(
-        ast.dump(ast.parse('if x:\n  a\nb\n')), ast.dump(ast.parse(result)))
+        self.assertEqual(expected, yapf_api.FormatCode(source)[0])
 
   def testBackslashOnlyLinesAndComments(self):
     self.assertStable('x\n# c\n\\\ny\n', 'x\n# c\n\ny\n')
     self.assertStable('x\n\\\n# c\ny\n', 'x\n\n# c\ny\n')
-    self.assertStable('if a:\n    b\n\\\n# c\n\\\nd\n',
-                      'if a:\n    b\n\n# c\n\\\nd\n')
     self.assertStable('f(a,  # c\n  \\\n  b)\n')
     self.assertStable('def f():\n    x=1\n    \\\n    # c\n    y=2\n',
                       'def f():\n    x = 1\n\n    # c\n    y = 2\n')
-    result = yapf_api.FormatCode('if a:\n    # c\n\n    \\\n    b\n')[0]
-    self.assertEqual('if a:\n    # c\n\n    \\\n        b\n', result)
+    self.assertStable('if a:\n    # c\n\n    \\\n    b\n',
+                      'if a:\n    # c\n\n    b\n')
 
   def testBackslashThatContinuesNothingIsRejected(self):
     for source in ('x\n\\\n', 'x\n\\', 'x \\'):
@@ -262,7 +275,7 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
       result = yapf_api.FormatCode(source + '\\\ny\n')[0]
     except errors.YapfError:
       return
-    self.assertEqual(source + '\\\ny\n', result)
+    self.assertEqual(source + '\ny\n', result)
 
   def testEveryStatementAndExpressionHasALayoutRule(self):
     leaves = {
