@@ -320,25 +320,30 @@ _STACK_SIZE = 256 * 1024 * 1024  # Only reserved; memory is used on demand.
 
 
 class _DeepStack:
-  """Runs functions in a thread with a large stack and recursion limit."""
+  """Runs functions in a thread with a large stack.
+
+  If a function exceeds the recursion limit, it runs again with a higher one.
+  The limit is global to the interpreter, so it is only raised when needed.
+  """
 
   def __init__(self):
     self._lock = threading.Lock()
     self._active = 0
     self._recursion_limit = None
 
-  def _Enter(self):
-    # The limit is global to the interpreter. Lowering it while another thread
-    # is deeper than that would be fatal in Python 3.9.
-    if not self._active:
-      self._recursion_limit = sys.getrecursionlimit()
-      sys.setrecursionlimit(max(self._recursion_limit, _RECURSION_LIMIT))
-    self._active += 1
+  def _RaiseLimit(self):
+    with self._lock:
+      if self._recursion_limit is None:
+        self._recursion_limit = sys.getrecursionlimit()
+        sys.setrecursionlimit(max(self._recursion_limit, _RECURSION_LIMIT))
 
   def _Leave(self):
+    # Lowering the limit while another thread is deeper than that would be fatal
+    # in Python 3.9.
     self._active -= 1
-    if not self._active:
+    if not self._active and self._recursion_limit is not None:
       sys.setrecursionlimit(self._recursion_limit)
+      self._recursion_limit = None
 
   def Run(self, function, argument):
     """Return function(argument), or raise its exception."""
@@ -346,7 +351,11 @@ class _DeepStack:
 
     def _Target():
       try:
-        outcome['result'] = function(argument)
+        try:
+          outcome['result'] = function(argument)
+        except RecursionError:
+          self._RaiseLimit()
+          outcome['result'] = function(argument)
       except BaseException as exc:  # pylint: disable=broad-except
         outcome['error'] = exc
       finally:
@@ -356,7 +365,7 @@ class _DeepStack:
     thread = threading.Thread(target=_Target, daemon=True)
     with self._lock:
       stack_size = threading.stack_size()
-      self._Enter()
+      self._active += 1
       try:
         threading.stack_size(_STACK_SIZE)
         thread.start()
@@ -415,9 +424,9 @@ def _ParseAndCompare(code, source):
     # those comments a following statement makes them leading_lines instead.
     # Remove only that synthetic statement, then verify exact reconstruction.
     envelope = cst.parse_module(code + 'pass\n')
-  except AttributeError as exc:
+  except (AttributeError, cst.CSTLogicError) as exc:
     # LibCST (1.9.0 and 1.10.0) fails to validate a line break after the 'async'
-    # of a comprehension.
+    # of a comprehension, and adjacent template strings.
     raise SyntaxError('LibCST could not represent the source: %s' % exc,
                       ('<unknown>', 1, 1, None)) from exc
   sentinel = envelope.body[-1]

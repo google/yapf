@@ -85,6 +85,7 @@ rather than retaining an alternate parser or silently changing the source.
   arguments separately. The equivalent `class C(*bases, metaclass=M)` works.
 - `(x): int = 1`, with parentheses around an annotated name.
 - A comprehension with a line break between `async` and `for`.
+- Adjacent template strings, `t"a" t"b"`.
 - The `<>` operator after `from __future__ import barry_as_FLUFL`.
 - Indentation that reaches the same column with different characters, such as a
   tab in one line and a space and a tab in the next one.
@@ -150,8 +151,10 @@ recover text that was already lost before the caller passed it to YAPF.
 
 LibCST nests `elif` clauses, operator chains, method chains and adjacent
 strings, which are flat in the layout. The front end therefore runs in a thread
-with a large stack, and raises the recursion limit as long as it is active.
-Without threads it uses the caller's stack and limit. Python 3.12 and 3.13 have a
+with a large stack. For a file that exceeds the recursion limit, it raises the
+limit until it is done. That limit is global to the interpreter: on Python 3.9
+and 3.10, an endless recursion in another thread at that very moment would
+overflow that thread's stack instead of raising `RecursionError`. Without threads it uses the caller's stack and limit. Python 3.12 and 3.13 have a
 fixed limit of their own, at about 5000 nested nodes; exceeding it raises
 `RecursionError`.
 

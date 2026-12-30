@@ -244,6 +244,8 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
     self.assertStable('if a:\n    b\n\\\n# c\n\\\nd\n',
                       'if a:\n    b\n\n# c\n\\\nd\n')
     self.assertStable('f(a,  # c\n  \\\n  b)\n')
+    self.assertStable('def f():\n    x=1\n    \\\n    # c\n    y=2\n',
+                      'def f():\n    x = 1\n\n    # c\n    y = 2\n')
     result = yapf_api.FormatCode('if a:\n    # c\n\n    \\\n    b\n')[0]
     self.assertEqual('if a:\n    # c\n\n    \\\n        b\n', result)
 
@@ -424,6 +426,7 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
   def testFormFeeds(self):
     # LibCST loses a form feed in front of a statement, but not in a string.
     self.assertStable('\fx=1\n', 'x = 1\n')
+    self.assertStable(' \fx=1\n', 'x = 1\n')
     self.assertStable('x=1\n\fy="\f"\n', 'x = 1\ny = "\f"\n')
     self.assertStable('x=1\n\f\ny=2\n', 'x = 1\n\ny = 2\n')
     self.assertStable('if x:\n\f    y=1\n    z\n', 'if x:\n    y = 1\n    z\n')
@@ -492,6 +495,16 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
     self.assertEqual([source + '\n' for source in sources],
                      [str(tree) for tree in trees])
     self.assertEqual(limit, sys.getrecursionlimit())
+
+  def testRecursionLimitIsOnlyRaisedWhenNeeded(self):
+    with mock.patch.object(sys, 'setrecursionlimit') as setter:
+      self.assertStable('x=1\n', 'x = 1\n')
+    setter.assert_not_called()
+
+  def testAdjacentTemplateStringsAreRejected(self):
+    # Valid in Python 3.14, but LibCST (1.9.0 and 1.10.0) can't represent them.
+    with self.assertRaisesRegex(errors.YapfError, 'a.py:1:1:.*LibCST'):
+      yapf_api.FormatCode('x = t"a" t"b"\n', filename='a.py')
 
   def testDeepStackPropagatesErrors(self):
     limit = sys.getrecursionlimit()
