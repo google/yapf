@@ -30,6 +30,7 @@
 - Don't crash on a backslash in front of the parameters of a function, or of a
   value in a dictionary.
 - Don't change nested quotes in f-strings.
+- Format `match match:` and `case case:`, which have a soft keyword as a name.
 
 ### Removed
 - Vendored `_ylib2to3`, its tokenizer, grammars, parser generator, fixer and

@@ -246,17 +246,18 @@ class LayoutUnwrapper(visitor.LayoutVisitor):
   def Visit_with_stmt(self, node):  # pylint: disable=invalid-name
     self._VisitCompoundStatement(node, self._WITH_STMT_ELEMS)
 
-  _MATCH_STMT_ELEMS = frozenset({'match', 'case'})
+  # 'match' and 'case' are soft keywords: only the first child of these nodes is
+  # the keyword. The subject or pattern can be a plain name with the same value,
+  # as in 'match match:', and must not start a new logical line.
 
   def Visit_match_stmt(self, node):  # pylint: disable=invalid-name
-    self._VisitCompoundStatement(node, self._MATCH_STMT_ELEMS)
+    self._StartNewLine()
+    self.DefaultNodeVisit(node)
 
-  _CASE_BLOCK_ELEMS = frozenset({'case'})
-
-  def Visit_case_block(self, node):
+  def Visit_case_block(self, node):  # pylint: disable=invalid-name
     self._cur_depth += 1
     self._StartNewLine()
-    self._VisitCompoundStatement(node, self._CASE_BLOCK_ELEMS)
+    self.DefaultNodeVisit(node)
     self._cur_depth -= 1
 
   def Visit_suite(self, node):  # pylint: disable=invalid-name

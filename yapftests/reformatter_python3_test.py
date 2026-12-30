@@ -681,6 +681,38 @@ class TestsForPython3Code(yapf_test_helper.YAPFTest):
     llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
     self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
 
+  def testSoftKeywordsAsNames(self):
+    unformatted_code = textwrap.dedent("""\
+        match match:
+          case case: pass
+          # comment
+          case match if case:
+            match case:
+              case type: match
+              case _: case(match,_)
+        type type=lazy
+        lazy import lazy
+        lazy=type
+    """)
+    expected_formatted_code = textwrap.dedent("""\
+        match match:
+            case case:
+                pass
+            # comment
+            case match if case:
+                match case:
+                    case type:
+                        match
+                    case _:
+                        case(match, _)
+        type type = lazy
+        lazy import lazy
+
+        lazy = type
+    """)
+    llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
+    self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
+
 
 if __name__ == '__main__':
   unittest.main()
