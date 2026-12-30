@@ -19,6 +19,7 @@ import importlib.util
 import sys
 import threading
 import unittest
+from concurrent import futures
 from unittest import mock
 
 import libcst as cst
@@ -226,10 +227,40 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
     with self.assertRaisesRegex(errors.YapfError, r'a.py:\d+:\d+:'):
       yapf_api.FormatCode('(x): int = 1\n', filename='a.py')
 
-  def testBackslashOnlyLineIsRejected(self):
-    # Valid Python, but LibCST 1.9.0 drops the line and 1.10.0 rejects it.
-    with self.assertRaises(errors.YapfError):
-      yapf_api.FormatCode('x = 1\n\\\ny = 2\n')
+  def testBackslashOnlyLines(self):
+    # LibCST 1.9.0 drops these lines or reports an error, 1.10.0 rejects them.
+    for source in ('x\n\\\ny\n', 'x\n\\\n\\\ny\n', '\\\nx\n'):
+      with self.subTest(source=source):
+        self.assertStable(source, source)
+    if sys.version_info < (3, 10):
+      return  # CPython's own parser rejected the next one.
+    result = yapf_api.FormatCode('if x:\n  \\\n  a\nb\n')[0]
+    self.assertEqual(
+        ast.dump(ast.parse('if x:\n  a\nb\n')), ast.dump(ast.parse(result)))
+
+  def testBackslashOnlyLinesAndComments(self):
+    self.assertStable('x\n# c\n\\\ny\n', 'x\n# c\n\ny\n')
+    self.assertStable('x\n\\\n# c\ny\n', 'x\n\n# c\ny\n')
+    self.assertStable('if a:\n    b\n\\\n# c\n\\\nd\n',
+                      'if a:\n    b\n\n# c\n\\\nd\n')
+    self.assertStable('f(a,  # c\n  \\\n  b)\n')
+    result = yapf_api.FormatCode('if a:\n    # c\n\n    \\\n    b\n')[0]
+    self.assertEqual('if a:\n    # c\n\n    \\\n        b\n', result)
+
+  def testBackslashThatContinuesNothingIsRejected(self):
+    for source in ('x\n\\\n', 'x\n\\', 'x \\'):
+      with self.subTest(source=source):
+        with self.assertRaises(errors.YapfError):
+          yapf_api.FormatCode(source)
+
+  def testBackslashOnlyLineInStringIsNotChanged(self):
+    source = 'x = """\n\\\n"""\n'
+    self.assertStable(source, source)
+    try:
+      result = yapf_api.FormatCode(source + '\\\ny\n')[0]
+    except errors.YapfError:
+      return
+    self.assertEqual(source + '\\\ny\n', result)
 
   def testEveryStatementAndExpressionHasALayoutRule(self):
     leaves = {
@@ -263,7 +294,22 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
     self.assertStable('class C[T]: pass\n', 'class C[T]:\n    pass\n')
     self.assertStable('class C[T:int](B[T],metaclass=M): pass\n',
                       'class C[T: int](B[T], metaclass=M):\n    pass\n')
+    self.assertStable('class C[T,U,](B): pass\n',
+                      'class C[\n        T,\n        U,\n](B):\n    pass\n')
     self.assertStable('def f[\n  T, # comment\n  U,\n](x): pass\n')
+
+  def testTypeParameterStarsStayAttached(self):
+    for header in ('def f{}(x): pass\n', 'class C{}(B): pass\n',
+                   'type X{}=1\n'):
+      source = header.format(
+          '[\n T,* Ts,** P, # a long comment that forces it\n]')
+      for style in ('pep8', 'google', 'yapf', 'facebook'):
+        with self.subTest(source=source, style=style):
+          result = self.assertStable(
+              source,
+              style_config='{based_on_style: %s, column_limit: 30}' % style)
+          self.assertIn('*Ts', result)
+          self.assertIn('**P', result)
 
   def testLongGenericDefinitions(self):
     for style in ('pep8', 'google', 'yapf', 'facebook'):
@@ -288,6 +334,10 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
     self.assertStable('lazy  import a,b as c\n', 'lazy import a, b as c\n')
     self.assertStable('lazy from .a import (b,c as d)\n',
                       'lazy from .a import (b, c as d)\n')
+    # The same spacing as after other imports.
+    self.assertStable('lazy import a\nx=1\n', 'lazy import a\n\nx = 1\n')
+    source = 'import a\nlazy import b\nlazy from c import d\nimport e\n'
+    self.assertStable(source, source)
     self.assertStable('x=[*a  for a in b]\n', 'x = [*a for a in b]\n')
     self.assertStable('x={*a  for a in b}\n', 'x = {*a for a in b}\n')
     self.assertStable('x={**a  for a in b}\n', 'x = {**a for a in b}\n')
@@ -350,10 +400,10 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
         ])
 
   def testLossyParserPointsAtTheLine(self):
-    # LibCST (1.9.0 and 1.10.0) loses this continuation.
-    source = 'try:\n  a\nexcept A \\\n  : pass\n'
-    with self.assertRaisesRegex(errors.YapfError, r'a.py:3:1:.*preserve'):
-      yapf_api.FormatCode(source, filename='a.py')
+    lossy = cst.parse_module('x=1\ny=2\n')
+    with mock.patch.object(frontend.cst, 'parse_module', return_value=lossy):
+      with self.assertRaisesRegex(errors.YapfError, r'a.py:2:1:'):
+        yapf_api.FormatCode('x=1\ny=3\n', filename='a.py')
 
   def testAsyncOnItsOwnLineIsRejected(self):
     # Valid Python, but LibCST (1.9.0 and 1.10.0) can't represent it.
@@ -376,13 +426,38 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
     self.assertStable('\fx=1\n', 'x = 1\n')
     self.assertStable('x=1\n\fy="\f"\n', 'x = 1\ny = "\f"\n')
     self.assertStable('x=1\n\f\ny=2\n', 'x = 1\n\ny = 2\n')
+    self.assertStable('if x:\n\f    y=1\n    z\n', 'if x:\n    y = 1\n    z\n')
+    self.assertStable(
+        'class A:\n\n\f  def f(): pass\n  def g(): pass\n',
+        'class A:\n\n    def f():\n        pass\n\n'
+        '    def g():\n        pass\n')
 
-  def testLosslessCheckOnlyExcusesFormFeeds(self):
-    self.assertTrue(frontend._DiffersInFormFeedsOnly('\fa\f\n', 'a\f\n'))
-    self.assertTrue(frontend._DiffersInFormFeedsOnly('a\n\f', 'a\n'))
-    self.assertFalse(frontend._DiffersInFormFeedsOnly('\f a\n', 'a\n'))
-    self.assertFalse(frontend._DiffersInFormFeedsOnly('\fa\n', 'a\n\n'))
-    self.assertFalse(frontend._DiffersInFormFeedsOnly('\fab\n', 'a\n'))
+  def testWhitespaceThatLibCSTLoses(self):
+    self.assertStable('try:\n a\nexcept A :\n b\n',
+                      'try:\n    a\nexcept A:\n    b\n')
+    self.assertStable('try:\n a\nexcept (A,B)  : # c\n b\n',
+                      'try:\n    a\nexcept (A, B):  # c\n    b\n')
+    self.assertStable('\f"""a\nb"""\nx=1\n', '"""a\nb"""\nx = 1\n')
+    source = 'try:\n    a\nexcept A \\\n  :\n    b\n'
+    self.assertStable(source, source)
+    source = '# yapf: disable\ntry:\n    a\nexcept A  :\n    b  =1\n'
+    self.assertStable(source, source)
+    # Positions are those of the source, not of the generated code.
+    tree = frontend.ParseCode('try: a\nexcept A \\\n  : b\nx\n')
+    self.assertEqual([(3, 4), (4, 0)], [(leaf.lineno, leaf.column)
+                                        for leaf in tree.leaves()
+                                        if leaf.value in ('b', 'x')])
+
+  def testOnlyLostWhitespaceIsRestored(self):
+    module = cst.parse_module('x = "a"\n')
+    for source, line in (('x = "a"\n', None), ('\fx = \\\n "a"\n \f', None),
+                         ('x = " a"\n', 1), ('x = "a"\ny\n', 2), ('x = "a"', 1),
+                         ('\n\nx = "a"\n', 1), ('y = "a"\n', 1)):
+      with self.subTest(source=source):
+        state = frontend._Emit(module, source)
+        self.assertEqual(line, state.lost_line)
+        if line is None:
+          self.assertEqual(source, ''.join(state.tokens))
 
   def testLongChains(self):
     # LibCST nests these; the previous parser did not.
@@ -401,10 +476,36 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
     self.assertEqual(stack_size, threading.stack_size())
     yapf_api.FormatCode('if a:\n  b\n' + 'elif c:\n  d\n' * count)
 
-  def testDeepStackRetryPropagatesErrors(self):
+  def testVeryLongChainsDontCrash(self):
+    # This overflows the native parser on a stack of the usual size. Python 3.12
+    # and 3.13 can't process as many nested nodes, but have to say so.
+    try:
+      frontend.ParseCode('if a:\n  b\n' + 'elif c:\n  d\n' * 9000)
+    except RecursionError:
+      self.assertIn(sys.version_info[:2], ((3, 12), (3, 13)))
+
+  def testDeepStackIsThreadSafe(self):
+    limit = sys.getrecursionlimit()
+    sources = ['x = ' + ' + '.join('a' * n) for n in (600, 900, 1500, 700)] * 2
+    with futures.ThreadPoolExecutor(4) as executor:
+      trees = list(executor.map(frontend.ParseCode, sources))
+    self.assertEqual([source + '\n' for source in sources],
+                     [str(tree) for tree in trees])
+    self.assertEqual(limit, sys.getrecursionlimit())
+
+  def testDeepStackPropagatesErrors(self):
+    limit = sys.getrecursionlimit()
     source = 'x = ' + ' + '.join('a' * 600) + '\nif:\n'
     with self.assertRaisesRegex(errors.YapfError, r'deep.py:\d+:\d+:'):
       yapf_api.FormatCode(source, filename='deep.py')
+    self.assertEqual(limit, sys.getrecursionlimit())
+
+  def testWorksWithoutThreads(self):
+    limit = sys.getrecursionlimit()
+    with mock.patch.object(
+        threading.Thread, 'start', side_effect=RuntimeError('no threads')):
+      self.assertStable('x=1\n', 'x = 1\n')
+    self.assertEqual(limit, sys.getrecursionlimit())
 
   def testSelectedLines(self):
     source = 'a= 1\nb= 2\nc= 3\n'

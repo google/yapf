@@ -22,6 +22,9 @@ import sys
 from yapf.layout import tree as layout_tree
 from yapf.layout import utils
 
+# Names of the visitor methods by node type.
+_METHOD_NAMES = {}
+
 
 class LayoutVisitor(object):
   """Visitor pattern for layout groups and tokens.
@@ -44,15 +47,18 @@ class LayoutVisitor(object):
 
   def Visit(self, node):
     """Visit a node."""
-    method = 'Visit_{0}'.format(utils.NodeName(node))
-    if hasattr(self, method):
+    method_name = _METHOD_NAMES.get(node.type)
+    if method_name is None:
+      method_name = 'Visit_{0}'.format(utils.NodeName(node))
+      _METHOD_NAMES[node.type] = method_name
+    method = getattr(self, method_name, None)
+    if method is not None:
       # Found a specific visitor for this node
-      getattr(self, method)(node)
+      method(node)
+    elif isinstance(node, layout_tree.Leaf):
+      self.DefaultLeafVisit(node)
     else:
-      if isinstance(node, layout_tree.Leaf):
-        self.DefaultLeafVisit(node)
-      else:
-        self.DefaultNodeVisit(node)
+      self.DefaultNodeVisit(node)
 
   def DefaultNodeVisit(self, node):
     """Default visitor for Node: visits the node's children depth-first.

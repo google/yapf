@@ -242,7 +242,8 @@ def _CreateCommentsFromPrefix(comment_prefix,
           Kind.simple_stmt, [comment_leaf])
       comments.append(comment_node)
 
-    while index < len(lines) and not lines[index].lstrip():
+    # Skip empty lines, and backslashes on lines of their own.
+    while index < len(lines) and not lines[index].lstrip().startswith('#'):
       index += 1
 
   return comments

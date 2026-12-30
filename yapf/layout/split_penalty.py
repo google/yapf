@@ -82,9 +82,10 @@ class _SplitPenaltyAssigner(visitor.LayoutVisitor):
     #
     # NAME
     _SetUnbreakable(node.children[1])
-    if len(node.children) > 4:
-      # opening '('
-      _SetUnbreakable(node.children[2])
+    for child in node.children[2:-2]:
+      # opening '(', which can follow type parameters
+      if isinstance(child, layout_tree.Leaf) and child.value == '(':
+        _SetUnbreakable(child)
     # ':'
     _SetUnbreakable(node.children[-2])
     self.DefaultNodeVisit(node)

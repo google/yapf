@@ -77,25 +77,25 @@ a Rust source-build toolchain. LibCST publishes wheels for Python 3.9 through
 
 ## Known restrictions
 
-These programs are valid Python, but LibCST rejects them, or loses part of them,
-in every supported release (last checked: 1.10.0). YAPF reports an error and
-leaves the file alone rather than retaining an alternate parser or silently
-changing the source. The test suite records most of them.
+These programs are valid Python, but LibCST rejects them in every supported
+release (last checked: 1.10.0). YAPF reports an error and leaves the file alone
+rather than retaining an alternate parser or silently changing the source.
 
 - `class C(metaclass=M, *bases): pass`. LibCST stores bases and keyword
   arguments separately. The equivalent `class C(*bases, metaclass=M)` works.
-- A line that holds nothing but a backslash, directly in front of a statement.
-  LibCST 1.9.0 drops the line, 1.10.0 rejects it. Backslashes inside a
-  statement work.
-- `except E \` with the colon on the next line. LibCST loses the continuation.
 - `(x): int = 1`, with parentheses around an annotated name.
 - A comprehension with a line break between `async` and `for`.
 - The `<>` operator after `from __future__ import barry_as_FLUFL`.
+- Indentation that reaches the same column with different characters, such as a
+  tab in one line and a space and a tab in the next one.
+- A line with nothing but a backslash in front of a statement, or a form feed
+  between a block's header and its first statement, if a multi-line string in
+  the same file has such a line too.
 
-LibCST's native parser is recursive. Thousands of nested brackets, or tens of
-thousands of chained operators, can exhaust the stack and crash the interpreter
-instead of raising an exception. CPython refuses to compile such brackets as
-well. Don't format untrusted source in a process that has to survive it.
+LibCST's native parser is recursive. YAPF runs it on a stack that has room for
+many thousand nested nodes, but far more of them still crash the interpreter
+instead of raising an exception. Don't format untrusted source in a process that
+has to survive it.
 
 ## Dependency contract and source preservation
 
@@ -104,6 +104,9 @@ The requirement is `libcst>=1.9.0,<2`.
 - 1.9.0 is the oldest release with wheels and syntax support for all Python
   versions that YAPF supports. It installs on each of them, so older releases
   would not make YAPF available to anyone else.
+  1.10.0 is preferable if there is a choice: its parser is about ten times as
+  fast, and 1.9.0 takes quadratic time for very long chains of operators or
+  attributes. Installers pick the newest release anyway.
 - There is no cap on the minor version. LibCST releases minor versions much more
   often than YAPF is released, and YAPF is commonly installed next to linters
   and codemods that need LibCST too. A cap would hold them all back, or make
@@ -122,9 +125,12 @@ native parser. CI runs the test suite with the oldest supported and the newest
 release. When LibCST has a new release, also run the differential corpus and
 inspect hook changes explicitly.
 
-Every source parse must reproduce the normalized input exactly, with one
-exception: LibCST drops a form feed directly in front of a statement. YAPF
-regenerates indentation and has never kept these either.
+Every source parse must reproduce the normalized input exactly. LibCST loses
+some whitespace, such as the spaces before the colon in `except A :`, a form
+feed directly in front of a statement, or a line with nothing but a backslash.
+The adapter compares the generated code with the source as it goes, and puts
+lost whitespace and backslashes back as trivia, so that positions stay exact.
+Any other difference is an error.
 
 LibCST (1.9.0 and 1.10.0) can also drop an indented comment at module EOF:
 
@@ -143,9 +149,11 @@ formatting fails closed. An externally supplied `FormatTree` module cannot
 recover text that was already lost before the caller passed it to YAPF.
 
 LibCST nests `elif` clauses, operator chains, method chains and adjacent
-strings, and generates code recursively. If that exceeds the recursion limit,
-the front end runs once more in a thread with a larger stack and a raised limit.
-The limit is restored afterwards.
+strings, which are flat in the layout. The front end therefore runs in a thread
+with a large stack, and raises the recursion limit as long as it is active.
+Without threads it uses the caller's stack and limit. Python 3.12 and 3.13 have a
+fixed limit of their own, at about 5000 nested nodes; exceeding it raises
+`RecursionError`.
 
 ## Verification entry points
 

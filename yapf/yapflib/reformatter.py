@@ -603,6 +603,12 @@ def _IsClassOrDef(tok):
           tok.next_token.value == 'def')
 
 
+def _IsLazyImport(first_token):
+  """Whether the line is a 'lazy import' or 'lazy from' statement (PEP 810)."""
+  return (first_token.value == 'lazy' and first_token.next_token and
+          first_token.next_token.value in {'from', 'import'})
+
+
 def _CalculateNumberOfNewlines(first_token, indent_depth, prev_line,
                                final_lines, first_nested):
   """Calculate the number of newlines we need to add.
@@ -641,8 +647,10 @@ def _CalculateNumberOfNewlines(first_token, indent_depth, prev_line,
     # The docstring shouldn't have a newline before it.
     return NO_BLANK_LINES
 
-  if first_token.is_name and not indent_depth:
-    if prev_line.first.value in {'from', 'import'}:
+  if (first_token.is_name and not indent_depth and
+      not _IsLazyImport(first_token)):
+    if (prev_line.first.value in {'from', 'import'} or
+        _IsLazyImport(prev_line.first)):
       # Support custom number of blank lines between top-level imports and
       # variable definitions.
       return 1 + style.Get(

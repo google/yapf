@@ -22,9 +22,11 @@ Keep it isolated here and test lossless reconstruction when updating LibCST.
 """
 
 import functools
+import re
 import sys
 import threading
 from contextlib import contextmanager
+from contextlib import nullcontext
 
 import libcst as cst
 from libcst._nodes.internal import CodegenState
@@ -40,13 +42,89 @@ class UnsupportedSyntaxError(SyntaxError):
 
 
 _OPERATORS = tuple(sorted(token.EXACT_TOKEN_TYPES, key=len, reverse=True))
+# LibCST (1.9.0 and 1.10.0) loses whitespace in front of the colon of 'except'
+# clauses without 'as', form feeds in front of statements, and some backslashes.
+_LOSABLE_WHITESPACE = re.compile(r'[ \t\f]|\\\r?\n')
+_BACKSLASH_LINE = re.compile(r'^(?:([ \t\f]+)\\\r?\n[ \t\f]*|\\\r?\n)(?!\Z)',
+                             re.MULTILINE)
+_INDENT_BEFORE_FORM_FEED = re.compile(r'^[ \t\f]*\f', re.MULTILINE)
+_TRIVIA_NODES = frozenset({cst.Comment, cst.EmptyLine, cst.SimpleWhitespace})
+_NUMBER_NODES = frozenset({cst.Integer, cst.Float, cst.Imaginary})
+_STRING_NODES = frozenset(
+    {cst.SimpleString, cst.FormattedString, cst.TemplatedString})
+_NO_CONTEXT = nullcontext()
+_WORD_OR_SPACE = re.compile(r'\s+|\w+')
 _NAME_TYPES = {'async': token.ASYNC, 'await': token.AWAIT}
 
 
-class _Emissions(CodegenState):
-  """Observe LibCST serialization without lexing its original input."""
+def _BlankBackslashLines(text):
+  """Empty the lines that hold nothing but a backslash."""
+  if '\\' not in text:
+    return text
+  return '\n'.join(
+      '' if line.strip() == '\\' else line for line in text.split('\n'))
 
-  def __init__(self, module):
+
+def _SplitPrefix(text):
+  """Split off the whole lines in front of a statement.
+
+  Returns:
+    The empty lines and comments, and the rest: the indentation, or everything
+    from a backslash that continues to the statement.
+  """
+  # Outside of a comment, there is nothing but whitespace and backslashes.
+  end_of_comments = text.find('\n', text.rfind('#')) + 1 if '#' in text else 0
+  lines = _BlankBackslashLines(text[:end_of_comments])
+  rest = text[end_of_comments:]
+  backslash = rest.find('\\')
+  if backslash < 0:
+    end = rest.rfind('\n') + 1
+    return lines + rest[:end], rest[end:]
+  end = rest.rfind('\n', 0, backslash) + 1
+  return lines + rest[:end], rest[backslash:]
+
+
+@functools.lru_cache(maxsize=1024)
+def _SplitFragment(value):
+  """Split a fixed syntax fragment emitted by LibCST, e.g. " = " or "*, ".
+
+  These are never arbitrary source, literals, or identifiers. Only the finite
+  vocabulary of punctuation and keywords in emissions is known here.
+
+  Returns:
+    A tuple of (token type, text) tuples; the type is None for whitespace.
+  """
+  result = []
+  offset = 0
+  while offset < len(value):
+    word = _WORD_OR_SPACE.match(value, offset)
+    if word:
+      text = word.group()
+      kind = None if text.isspace() else _NAME_TYPES.get(text, token.NAME)
+      result.append((kind, text))
+    else:
+      text = next((op for op in _OPERATORS if value.startswith(op, offset)),
+                  None)
+      if text is None:
+        raise RuntimeError('Unexpected LibCST code-generation fragment: %r' %
+                           value)
+      if text == '...':
+        # The layout engine treats ellipsis as three connected dot tokens.
+        result.extend([(token.DOT, '.')] * 3)
+      else:
+        result.append((token.EXACT_TOKEN_TYPES[text], text))
+    offset += len(text)
+  return tuple(result)
+
+
+class _Emissions(CodegenState):
+  """Observe LibCST serialization without lexing its original input.
+
+  If the original source is given, whitespace that LibCST lost is put back, and
+  lost_line tells where the source and the generated code differ otherwise.
+  """
+
+  def __init__(self, module, source=None):
     super().__init__(module.default_indent, module.default_newline)
     self.leaves = []
     self.spans = {}
@@ -59,6 +137,43 @@ class _Emissions(CodegenState):
     self.pending_indent = None
     self.pending_dedents = []
     self.shared_nodes = False
+    self.source = source
+    self.offset = 0
+    self.lost_line = None
+
+  def _restore_whitespace(self, value):
+    """Emit the source's whitespace up to value if LibCST left it out."""
+    source, end = self.source, self.offset
+    while not source.startswith(value, end):
+      match = _LOSABLE_WHITESPACE.match(source, end)
+      if match is None:
+        self.lost_line = self.line
+        self.source = None
+        return
+      end = match.end()
+    self._skip_to(end)
+    self.offset = end + len(value)
+
+  def _skip_to(self, end):
+    lost = self.source[self.offset:end]
+    if lost:
+      self.tokens.append(lost)
+      self.pending += lost
+      self._position(lost)
+      self.offset = end
+
+  def finish(self):
+    """Check that nothing but whitespace is left of the source."""
+    if self.source is None:
+      return
+    end = self.offset
+    while end < len(self.source):
+      match = _LOSABLE_WHITESPACE.match(self.source, end)
+      if match is None:
+        self.lost_line = self.line
+        return
+      end = match.end()
+    self._skip_to(end)
 
   def before_codegen(self, node):
     if id(node) in self.starts:
@@ -84,17 +199,26 @@ class _Emissions(CodegenState):
     if self.pending_indent is not None:
       # Whole lines in front of the first statement belong to the indent.
       indent, self.pending_indent = self.pending_indent, None
-      end = self.pending.rfind('\n') + 1
-      indent.prefix, self.pending = self.pending[:end], self.pending[end:]
-      indent.lineno, indent.column = position[0], 0
+      indent.prefix, self.pending = _SplitPrefix(self.pending)
+      indent.lineno = position[0] - self.pending.count('\n')
+      indent.column = 0
     elif self.pending_dedents and kind != token.DEDENT:
       # Dedents precede the next token. The first one holds all comments in
       # between, whatever their indentation; AttachComments distributes them.
-      for dedent in self.pending_dedents:
-        dedent.lineno, dedent.column = position
       if '#' in self.pending:
-        self.pending_dedents[0].prefix, self.pending = self.pending, ''
+        prefix, rest = _SplitPrefix(self.pending)
+        if '\\' not in rest:
+          prefix, rest = prefix + rest, ''
+        self.pending_dedents[0].prefix, self.pending = prefix, rest
+        position_of_dedent = (position[0] - rest.count('\n'), position[1])
+      else:
+        position_of_dedent = position
+      for dedent in self.pending_dedents:
+        dedent.lineno, dedent.column = position_of_dedent
       self.pending_dedents = []
+    elif '#' in self.pending and '\\' in self.pending and (
+        not self.leaves or self.leaves[-1].type == token.NEWLINE):
+      self.pending = ''.join(_SplitPrefix(self.pending))
     if kind == token.DEDENT:
       leaf = Leaf(kind, text, ('', position))
       self.pending_dedents.append(leaf)
@@ -107,75 +231,44 @@ class _Emissions(CodegenState):
     return leaf
 
   def add_token(self, value):
+    if self.source is not None:
+      if self.source.startswith(value, self.offset):
+        self.offset += len(value)
+      elif self.opaque:
+        self.lost_line, self.source = self.line, None
+      else:
+        self._restore_whitespace(value)
     self.tokens.append(value)
     if self.opaque:
       self._position(value)
       return
-    owner = self.stack[-1] if self.stack else None
-    if isinstance(owner, cst.Comment):
+    # LibCST's node classes are final, and isinstance is slow for them.
+    owner = type(self.stack[-1]) if self.stack else None
+    if owner in _TRIVIA_NODES:
       self.pending += value
-      self._position(value)
-      return
-    if isinstance(owner, cst.Newline):
+    elif owner is cst.Name:
+      self._leaf(_NAME_TYPES.get(value, token.NAME), value)
+    elif owner is cst.Newline:
       # Only a statement/block header's trailing newline ends a logical line.
-      significant = (
-          len(self.stack) >= 3 and
-          isinstance(self.stack[-2], cst.TrailingWhitespace) and not any(
-              isinstance(n, (cst.ParenthesizedWhitespace, cst.EmptyLine))
-              for n in self.stack))
-      if significant:
+      if (len(self.stack) >= 3 and
+          type(self.stack[-2]) is cst.TrailingWhitespace and
+          type(self.stack[-3]) is not cst.ParenthesizedWhitespace):
         self._leaf(token.NEWLINE, value)
       else:
         self.pending += value
-      self._position(value)
-      return
-    if isinstance(owner,
-                  (cst.SimpleWhitespace, cst.EmptyLine)) or not value.strip():
+    elif not value.strip():
       self.pending += value
-      self._position(value)
-      return
-    if isinstance(owner, cst.Name):
-      kind = _NAME_TYPES.get(value, token.NAME)
-      self._leaf(kind, value)
-      self._position(value)
-      return
-    if isinstance(owner, (cst.Integer, cst.Float, cst.Imaginary)):
+    elif owner in _NUMBER_NODES:
       self._leaf(token.NUMBER, value)
-      self._position(value)
-      return
-    # These are fixed syntax fragments emitted by LibCST (e.g. " = ",
-    # "not", or "*, "), never arbitrary source, literals, or identifiers.
-    # Split only the finite vocabulary of punctuation/keywords in emissions.
-    offset = 0
-    while offset < len(value):
-      if value[offset].isspace():
-        end = offset + 1
-        while end < len(value) and value[end].isspace():
-          end += 1
-        text = value[offset:end]
-        self.pending += text
-      elif value[offset].isalpha() or value[offset] == '_':
-        end = offset + 1
-        while end < len(value) and (value[end].isalnum() or value[end] == '_'):
-          end += 1
-        text = value[offset:end]
-        kind = _NAME_TYPES.get(text, token.NAME)
-        self._leaf(kind, text)
-      else:
-        text = next((op for op in _OPERATORS if value.startswith(op, offset)),
-                    None)
-        if text is None:
-          raise RuntimeError('Unexpected LibCST code-generation fragment: %r' %
-                             value)
-        end = offset + len(text)
-        # The layout engine treats ellipsis as three connected dot tokens.
-        if text == '...':
-          for i in range(3):
-            self._leaf(token.DOT, '.', (self.line, self.column + i))
+    else:
+      for kind, text in _SplitFragment(value):
+        if kind is None:
+          self.pending += text
         else:
-          self._leaf(token.EXACT_TOKEN_TYPES[text], text)
-      self._position(text)
-      offset = end
+          self._leaf(kind, text)
+        self._position(text)
+      return
+    self._position(value)
 
   def add_indent_tokens(self):
     for indent in self.indent_tokens:
@@ -190,148 +283,184 @@ class _Emissions(CodegenState):
     super().decrease_indent()
     self._leaf(token.DEDENT, '', (self.line, self.column))
 
-  @contextmanager
   def record_syntactic_position(self, node, **kwargs):
-    if isinstance(node, (cst.SimpleString, cst.FormattedString,
-                         cst.TemplatedString)) and not self.opaque:
-      start = len(self.tokens)
-      position = (self.line, self.column)
-      self.opaque += 1
-      try:
-        yield
-      finally:
-        self.opaque -= 1
-      self._leaf(token.STRING, ''.join(self.tokens[start:]), position)
-    else:
+    if type(node) in _STRING_NODES and not self.opaque:
+      return self._string()
+    return _NO_CONTEXT
+
+  @contextmanager
+  def _string(self):
+    """Combine the tokens emitted in this context to a single string leaf."""
+    if self.source is not None:
+      end = self.offset
+      match = _LOSABLE_WHITESPACE.match(self.source, end)
+      while match:
+        end = match.end()
+        match = _LOSABLE_WHITESPACE.match(self.source, end)
+      self._skip_to(end)
+    start = len(self.tokens)
+    position = (self.line, self.column)
+    self.opaque += 1
+    try:
       yield
-
-
-# Enough for chains of a few thousand links. Python 3.12 and 3.13 have a fixed
-# limit of their own on top, which allows fewer.
-_DEEP_RECURSION_LIMIT = 50000
-_DEEP_STACK_SIZE = 256 * 1024 * 1024
-_deep_stack_lock = threading.Lock()
-
-
-def _RetryWithDeepStack(function, argument):
-  """Call function again with room for deeply nested CSTs.
-
-  LibCST nests 'elif' clauses, operator chains, method chains and implicitly
-  concatenated strings, and generates code recursively. A few hundred links, as
-  found in generated code, exceed Python's default recursion limit, although
-  such source is flat for the layout engine. A separate thread provides a stack
-  that is large enough on every platform for the raised limit.
-  """
-  outcome = {}
-
-  def _Run():
-    try:
-      outcome['result'] = function(argument)
-    except BaseException as exc:  # pylint: disable=broad-except
-      outcome['error'] = exc
-
-  # Both settings are global to the interpreter.
-  with _deep_stack_lock:
-    recursion_limit = sys.getrecursionlimit()
-    stack_size = threading.stack_size(_DEEP_STACK_SIZE)
-    try:
-      sys.setrecursionlimit(max(recursion_limit, _DEEP_RECURSION_LIMIT))
-      thread = threading.Thread(target=_Run)
-      thread.start()
-      thread.join()
     finally:
-      sys.setrecursionlimit(recursion_limit)
-      threading.stack_size(stack_size)
-  if 'error' in outcome:
-    raise outcome['error']
-  return outcome['result']
+      self.opaque -= 1
+    self._leaf(token.STRING, ''.join(self.tokens[start:]), position)
+
+
+# LibCST nests 'elif' clauses, operator chains, method chains and implicitly
+# concatenated strings. Its native parser and its code generator are recursive,
+# although such source is flat for the layout engine. A few hundred links, as
+# found in generated code, exceed Python's default recursion limit, and a few
+# thousand overflow the usual stack, which ends the process.
+# Python 3.12 and 3.13 have a fixed limit of their own, which allows for about
+# 5000 nested nodes.
+_RECURSION_LIMIT = 50000
+_STACK_SIZE = 256 * 1024 * 1024  # Only reserved; memory is used on demand.
+
+
+class _DeepStack:
+  """Runs functions in a thread with a large stack and recursion limit."""
+
+  def __init__(self):
+    self._lock = threading.Lock()
+    self._active = 0
+    self._recursion_limit = None
+
+  def _Enter(self):
+    # The limit is global to the interpreter. Lowering it while another thread
+    # is deeper than that would be fatal in Python 3.9.
+    if not self._active:
+      self._recursion_limit = sys.getrecursionlimit()
+      sys.setrecursionlimit(max(self._recursion_limit, _RECURSION_LIMIT))
+    self._active += 1
+
+  def _Leave(self):
+    self._active -= 1
+    if not self._active:
+      sys.setrecursionlimit(self._recursion_limit)
+
+  def Run(self, function, argument):
+    """Return function(argument), or raise its exception."""
+    outcome = {}
+
+    def _Target():
+      try:
+        outcome['result'] = function(argument)
+      except BaseException as exc:  # pylint: disable=broad-except
+        outcome['error'] = exc
+      finally:
+        with self._lock:
+          self._Leave()
+
+    thread = threading.Thread(target=_Target, daemon=True)
+    with self._lock:
+      stack_size = threading.stack_size()
+      self._Enter()
+      try:
+        threading.stack_size(_STACK_SIZE)
+        thread.start()
+      except (RuntimeError, ValueError, MemoryError):
+        # No threads or not enough address space: use the stack that is there.
+        self._Leave()
+        thread = None
+      finally:
+        threading.stack_size(stack_size)
+    if thread is None:
+      return function(argument)
+    thread.join()
+    try:
+      if 'error' in outcome:
+        raise outcome['error']
+      return outcome['result']
+    finally:
+      outcome.clear()  # Don't keep a reference cycle with the traceback.
+
+
+_deep_stack = _DeepStack()
 
 
 def _WithDeepStack(function):
-  """Retry function with a deeper stack if it exceeds the recursion limit."""
+  """Decorate a function of one argument to run on a deep stack."""
 
   @functools.wraps(function)
   def _Wrapper(argument):
-    try:
-      return function(argument)
-    except RecursionError:
-      pass
-    return _RetryWithDeepStack(function, argument)
+    return _deep_stack.Run(function, argument)
 
   return _Wrapper
 
 
-def _DiffersInFormFeedsOnly(source, generated):
-  """Whether generated is source without some of its form feeds."""
-  position = 0
-  for char in generated:
-    while position < len(source) and source[position] != char:
-      if source[position] != '\f':
-        return False
-      position += 1
-    position += 1
-  return position <= len(source) and not source[position:].strip('\f')
-
-
-def _IsLossless(source, state):
-  # LibCST drops a form feed directly in front of a statement. The layout engine
-  # does not keep these either: like other indentation, they are regenerated.
-  generated = ''.join(state.tokens)
-  return generated == source or ('\f' in source and
-                                 _DiffersInFormFeedsOnly(source, generated))
-
-
-def _LossyParseError(source, generated):
+def _LossyParseError(state):
   """Create an error that points at the first line that LibCST changed."""
-  source_lines = source.splitlines()
-  generated_lines = generated.splitlines()
-  line = next(
-      (i for i, (before,
-                 after) in enumerate(zip(source_lines, generated_lines), 1)
-       if before != after),
-      min(len(source_lines), len(generated_lines)) + 1)
   return SyntaxError('LibCST could not preserve the original source',
-                     ('<unknown>', line, 1, None))
+                     ('<unknown>', state.lost_line, 1, None))
 
 
-def _Emit(module):
+def _Emit(module, source=None):
   """Generate module's code once, recording its tokens and node spans."""
-  state = _Emissions(module)
+  state = _Emissions(module, source)
   module._codegen(state)
+  state.finish()
   return state
 
 
-def _ParseWithLibCST(code):
+def _ParseAndCompare(code, source):
+  """Parse code and compare the result with source, except for whitespace."""
   try:
-    return cst.parse_module(code)
+    module = cst.parse_module(code)
+    state = _Emit(module, source)
+    if state.lost_line is None:
+      return module, state
+    # LibCST (1.9.0 and 1.10.0) can omit indented module-footer comments. Giving
+    # those comments a following statement makes them leading_lines instead.
+    # Remove only that synthetic statement, then verify exact reconstruction.
+    envelope = cst.parse_module(code + 'pass\n')
   except AttributeError as exc:
     # LibCST (1.9.0 and 1.10.0) fails to validate a line break after the 'async'
     # of a comprehension.
     raise SyntaxError('LibCST could not represent the source: %s' % exc,
                       ('<unknown>', 1, 1, None)) from exc
+  sentinel = envelope.body[-1]
+  if not (isinstance(sentinel, cst.SimpleStatementLine) and
+          len(sentinel.body) == 1 and isinstance(sentinel.body[0], cst.Pass)):
+    raise _LossyParseError(state)
+  module = envelope.with_changes(
+      body=envelope.body[:-1], footer=sentinel.leading_lines)
+  state = _Emit(module, source)
+  if state.lost_line is not None:
+    raise _LossyParseError(state)
+  return module, state
+
+
+def _SimplifyIndentation(code):
+  """Remove what LibCST (1.9.0 and 1.10.0) can't handle in front of statements.
+
+  These are lines with nothing but a backslash, where the indentation in front
+  of the first backslash counts, and form feeds, which reset the indentation.
+  Lines in strings can't be told apart here, but since the result is compared
+  with the source, they only cause an error.
+  """
+  code = _INDENT_BEFORE_FORM_FEED.sub('', code)
+  simplified = _BACKSLASH_LINE.sub(r'\1', code)
+  while simplified != code:
+    code, simplified = simplified, _BACKSLASH_LINE.sub(r'\1', simplified)
+  return code
 
 
 def _ParseLossless(code):
   """Parse source; return the module and its emissions, which match exactly."""
   try:
-    module = _ParseWithLibCST(code)
-    state = _Emit(module)
-    if not _IsLossless(code, state):
-      # LibCST (at least 1.9.0 to 1.10.0) can omit indented module-footer
-      # comments. Giving those comments a following statement makes them
-      # leading_lines instead. Remove only that synthetic statement, then verify
-      # exact reconstruction.
-      envelope = cst.parse_module(code + 'pass\n')
-      sentinel = envelope.body[-1]
-      if not (isinstance(sentinel, cst.SimpleStatementLine) and len(
-          sentinel.body) == 1 and isinstance(sentinel.body[0], cst.Pass)):
-        raise SyntaxError('LibCST did not preserve the source boundary')
-      module = envelope.with_changes(
-          body=envelope.body[:-1], footer=sentinel.leading_lines)
-      state = _Emit(module)
-      if not _IsLossless(code, state):
-        raise _LossyParseError(code, ''.join(state.tokens))
-    return module, state
+    try:
+      return _ParseAndCompare(code, code)
+    except (cst.ParserSyntaxError, SyntaxError):
+      simplified = _SimplifyIndentation(code)
+      if simplified == code:
+        raise
+      try:
+        return _ParseAndCompare(simplified, code)
+      except (cst.ParserSyntaxError, SyntaxError):
+        pass
+      raise
   except UnicodeEncodeError as exc:
     # A lone surrogate, which can't be passed to LibCST's native parser.
     line = code.count('\n', 0, exc.start) + 1
@@ -382,8 +511,7 @@ def _DropFinalContinuations(state):
 
   They are valid if an empty line follows, but formatting removes that line.
   """
-  state.pending = '\n'.join('' if line.strip() == '\\' else line
-                            for line in state.pending.split('\n'))
+  state.pending = _BlankBackslashLines(state.pending)
   if state.pending.strip():
     return
   for leaf in reversed(state.leaves):

@@ -247,7 +247,8 @@ class FormatFileTest(yapf_test_helper.YAPFTest):
          pass
     """)
     with utils.TempFileContents(self.test_tmpdir, unformatted_code) as filepath:
-      diff, _, _ = yapf_api.FormatFile(filepath, print_diff=True)
+      diff, _, _ = yapf_api.FormatFile(
+          filepath, style_config='yapf', print_diff=True)
       self.assertIn('+  pass', diff)
 
   def testFormatFileInPlace(self):
