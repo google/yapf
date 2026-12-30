@@ -2,6 +2,42 @@
 # All notable changes to this project will be documented in this file.
 # This project adheres to [Semantic Versioning](http://semver.org/).
 
+## UNRELEASED
+### Added
+- Support for type aliases and type parameters (PEP 695 and PEP 696), starred
+  annotations of `*args` (PEP 646), nested quotes in f-strings (PEP 701),
+  `except` without parentheses (PEP 758), template strings (PEP 750), lazy
+  imports (PEP 810) and unpacking in comprehensions (PEP 798).
+- Support for Python 3.12 to 3.15.
+
+### Changed
+- Use [LibCST](https://github.com/Instagram/LibCST) 1.9 or newer as the sole
+  Python parser and lower its immutable CST into a small mutable layout
+  representation, retaining the existing formatting policies and line-breaking
+  algorithm.
+- Require Python 3.9 or newer.
+- `FormatTree` now accepts `libcst.Module`.
+- Report LibCST syntax diagnostics with filename, line, and column. Inputs
+  formerly admitted only by the legacy grammar may now be rejected. So are a few
+  rare kinds of valid Python, such as a starred base class after a keyword
+  argument; see
+  [the README](README.md#python-features-not-yet-supported).
+
+### Fixed
+- Remove backslashes that do nothing: on a line of their own in front of a
+  statement, or at the end of a statement with an empty line after it. Keeping
+  them could give invalid code, or hang after a comment.
+- Don't crash on a backslash in front of the parameters of a function, or of a
+  value in a dictionary.
+- Don't change nested quotes in f-strings.
+- Format `match match:` and `case case:`, which have a soft keyword as a name.
+
+### Removed
+- Vendored `_ylib2to3`, its tokenizer, grammars, parser generator, fixer and
+  pattern machinery, and grammar-cache handling.
+- The alternate AST/tokenize front end, `FormatAST`, and the old `yapf.pytree`
+  package. Active layout passes now live in `yapf.layout`.
+
 ## (0.41.0) UNRELEASED
 ### Added
 - New `DISABLE_SPLIT_LIST_WITH_COMMENT` flag.

@@ -3,6 +3,10 @@
 
 name: Test with pytest
 
+# Drop permissions to minimum for security
+permissions:
+  contents: read
+
 on:
   pull_request:
   push:
@@ -13,12 +17,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8", "3.11", "3.12"]  # no particular need for 3.9 or 3.10
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
         os: [macos-latest, ubuntu-latest, windows-latest]
+        libcst: ["libcst"]  # newest release that pyproject.toml allows
+        # Python 3.9 has no build for the Ubuntu 26.04 of ubuntu-latest.
+        exclude:
+        - python-version: "3.9"
+          os: ubuntu-latest
+        include:
+        - python-version: "3.9"
+          os: ubuntu-24.04
+          libcst: "libcst"
+        # Oldest supported release, on the oldest and newest Python.
+        - python-version: "3.9"
+          os: ubuntu-24.04
+          libcst: "libcst==1.9.0"
+        - python-version: "3.15"
+          os: ubuntu-latest
+          libcst: "libcst==1.9.0"
     steps:
     - uses: actions/checkout@eef61447b9ff4aafe5dcd4e0bbf5d482be7e7871  # v4.2.1
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@82c7e631bb3cdc910f68e0081d67478d79c6982d  # v4.6.0
+      uses: actions/setup-python@82c7e631bb3cdc910f68e0081d67478d79c6982d  # v5.1.0
       with:
         python-version: ${{ matrix.python-version }}
     - name: Upgrade pip
@@ -28,9 +48,13 @@ jobs:
         --disable-pip-version-check
         pip
     - name: Perform package installs
+      shell: bash
+      env:
+        LIBCST: ${{ matrix.libcst }}
       run: >-
         pip install
         .
+        "${LIBCST}"
         pytest
         pytest-cov
     - name: Test with pytest

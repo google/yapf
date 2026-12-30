@@ -23,10 +23,9 @@ import collections
 import heapq
 import re
 
-from yapf_third_party._ylib2to3 import pytree
-from yapf_third_party._ylib2to3.pgen2 import token
-
-from yapf.pytree import pytree_utils
+from yapf.layout import tokens as token
+from yapf.layout import tree as layout_tree
+from yapf.layout import utils
 from yapf.yapflib import format_decision_state
 from yapf.yapflib import format_token
 from yapf.yapflib import line_joiner
@@ -604,6 +603,12 @@ def _IsClassOrDef(tok):
           tok.next_token.value == 'def')
 
 
+def _IsLazyImport(first_token):
+  """Whether the line is a 'lazy import' or 'lazy from' statement (PEP 810)."""
+  return (first_token.value == 'lazy' and first_token.next_token and
+          first_token.next_token.value in {'from', 'import'})
+
+
 def _CalculateNumberOfNewlines(first_token, indent_depth, prev_line,
                                final_lines, first_nested):
   """Calculate the number of newlines we need to add.
@@ -642,8 +647,10 @@ def _CalculateNumberOfNewlines(first_token, indent_depth, prev_line,
     # The docstring shouldn't have a newline before it.
     return NO_BLANK_LINES
 
-  if first_token.is_name and not indent_depth:
-    if prev_line.first.value in {'from', 'import'}:
+  if (first_token.is_name and not indent_depth and
+      not _IsLazyImport(first_token)):
+    if (prev_line.first.value in {'from', 'import'} or
+        _IsLazyImport(prev_line.first)):
       # Support custom number of blank lines between top-level imports and
       # variable definitions.
       return 1 + style.Get(
@@ -736,10 +743,9 @@ def _SingleOrMergedLines(lines):
         if lines[index].lineno != line.lineno:
           break
         if line.last.value != ':':
-          leaf = pytree.Leaf(
+          leaf = layout_tree.Leaf(
               type=token.SEMI, value=';', context=('', (line.lineno, column)))
-          line.AppendToken(
-              format_token.FormatToken(leaf, pytree_utils.NodeName(leaf)))
+          line.AppendToken(format_token.FormatToken(leaf, utils.NodeName(leaf)))
         for tok in lines[index].tokens:
           line.AppendToken(tok)
         index += 1

@@ -498,7 +498,7 @@ class TestsForPython3Code(yapf_test_helper.YAPFTest):
     # https://github.com/google/yapf/issues/1058
     code = textwrap.dedent("""\
         t: tuple = 1, 2
-        args = tuple(x for x in [2], )
+        args = tuple((x for x in [2]), )
     """)
     llines = yapf_test_helper.ParseAndUnwrap(code)
     self.assertCodeEqual(code, reformatter.Reformat(llines))
@@ -563,6 +563,155 @@ class TestsForPython3Code(yapf_test_helper.YAPFTest):
     """)
     llines = yapf_test_helper.ParseAndUnwrap(code)
     self.assertCodeEqual(code, reformatter.Reformat(llines))
+
+  def testTypeAlias(self):
+    unformatted_code = textwrap.dedent("""\
+        type  X=int
+        type Pair[ T ]=tuple[T,T]
+        type X[T:int=str,*Ts=*tuple[int,...],** P=[int]]=1
+        type VeryLongAliasNameIsHere[TypeVariable]=dict[TypeVariable,list[TypeVariable]]|None
+    """)  # noqa
+    expected_formatted_code = textwrap.dedent("""\
+        type X = int
+        type Pair[T] = tuple[T, T]
+        type X[T: int = str, *Ts = *tuple[int, ...], **P = [int]] = 1
+        type VeryLongAliasNameIsHere[TypeVariable] = dict[TypeVariable,
+                                                          list[TypeVariable]] | None
+    """)  # noqa
+    llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
+    self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
+
+  def testTypeParameters(self):
+    unformatted_code = textwrap.dedent("""\
+        def f [T:(int,str)] (x:T,y=1)->T:pass
+        @d
+        async def f[*Ts,**P](): pass
+        class C[T]: pass
+        class C[T:int](B[T],metaclass=M): pass
+    """)
+    expected_formatted_code = textwrap.dedent("""\
+        def f[T: (int, str)](x: T, y=1) -> T:
+            pass
+
+
+        @d
+        async def f[*Ts, **P]():
+            pass
+
+
+        class C[T]:
+            pass
+
+
+        class C[T: int](B[T], metaclass=M):
+            pass
+    """)
+    llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
+    self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
+
+  def testSplitTypeParameters(self):
+    unformatted_code = textwrap.dedent("""\
+        class C[T,U,](B): pass
+        def f[
+          T, # comment
+          U,
+        ](x): pass
+        class ClassName[TypeVariableOne: SomeVeryLongBound, TypeVariableTwo](Base): pass
+    """)  # noqa
+    expected_formatted_code = textwrap.dedent("""\
+        class C[
+                T,
+                U,
+        ](B):
+            pass
+
+
+        def f[
+                T,  # comment
+                U,
+        ](x):
+            pass
+
+
+        class ClassName[TypeVariableOne: SomeVeryLongBound, TypeVariableTwo](Base):
+            pass
+    """)  # noqa
+    llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
+    self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
+
+  def testStarredAnnotation(self):
+    unformatted_code = textwrap.dedent("""\
+        def f(*args:*Ts,**k): pass
+    """)
+    expected_formatted_code = textwrap.dedent("""\
+        def f(*args: *Ts, **k):
+            pass
+    """)
+    llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
+    self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
+
+  def testLazyImports(self):
+    unformatted_code = textwrap.dedent("""\
+        import a
+        lazy  import b,c as d
+        lazy from .e import (f,g as h)
+        x=1
+    """)
+    expected_formatted_code = textwrap.dedent("""\
+        import a
+        lazy import b, c as d
+        lazy from .e import (f, g as h)
+
+        x = 1
+    """)
+    llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
+    self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
+
+  def testUnpackingInComprehensions(self):
+    unformatted_code = textwrap.dedent("""\
+        x=[*a  for a in b]
+        x={*a  for a in b}
+        x={**a  for a in b}
+    """)
+    expected_formatted_code = textwrap.dedent("""\
+        x = [*a for a in b]
+        x = {*a for a in b}
+        x = {**a for a in b}
+    """)
+    llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
+    self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
+
+  def testSoftKeywordsAsNames(self):
+    unformatted_code = textwrap.dedent("""\
+        match match:
+          case case: pass
+          # comment
+          case match if case:
+            match case:
+              case type: match
+              case _: case(match,_)
+        type type=lazy
+        lazy import lazy
+        lazy=type
+    """)
+    expected_formatted_code = textwrap.dedent("""\
+        match match:
+            case case:
+                pass
+            # comment
+            case match if case:
+                match case:
+                    case type:
+                        match
+                    case _:
+                        case(match, _)
+        type type = lazy
+        lazy import lazy
+
+        lazy = type
+    """)
+    llines = yapf_test_helper.ParseAndUnwrap(unformatted_code)
+    self.assertCodeEqual(expected_formatted_code, reformatter.Reformat(llines))
 
 
 if __name__ == '__main__':

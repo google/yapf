@@ -26,8 +26,8 @@ through the code to commit the whitespace formatting.
   FormatDecisionState: main class exported by this module.
 """
 
-from yapf.pytree import split_penalty
-from yapf.pytree.pytree_utils import NodeName
+from yapf.layout import split_penalty
+from yapf.layout.utils import NodeName
 from yapf.yapflib import logical_line
 from yapf.yapflib import object_state
 from yapf.yapflib import style
@@ -1183,6 +1183,9 @@ def _LastTokenInLine(current):
 
 def _IsFunctionDefinition(current):
   prev = current.previous_token
+  if prev and prev.value == ']' and prev.matching_bracket:
+    # Skip the type parameters.
+    prev = prev.matching_bracket.previous_token
   return current.value == '(' and prev and subtypes.FUNC_DEF in prev.subtypes
 
 
