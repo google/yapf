@@ -31,6 +31,8 @@
   parameters and its return type.
 - Fix a hang on a comment followed by a line with only a backslash.
 - Don't reuse the cached grammar of another checkout with the same YAPF version.
+- Save the grammar cache on Windows. Before, each attempt failed and left a
+  temporary file behind.
 - Replace a damaged grammar cache instead of failing on every run.
 - Report code that YAPF can't parse with its position instead of an
   `IndexError` traceback.

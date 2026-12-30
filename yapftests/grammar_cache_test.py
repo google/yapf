@@ -88,6 +88,31 @@ class GrammarCacheTest(yapf_test_helper.YAPFTest):
       grammar = driver.load_grammar(str(source), gp=str(target), force=True)
       self.assertIn('changed', grammar.keywords)
 
+  def testTemporaryFileIsClosedBeforeItIsRenamed(self):
+    # Windows can't rename an open file.
+    with tempfile.TemporaryDirectory() as directory:
+      root = Path(directory)
+      source = root / 'Grammar.txt'
+      target = root / 'explicit.pickle'
+      source.write_text("start: 'original' NEWLINE ENDMARKER\n")
+      temporary_files = []
+      create = tempfile.NamedTemporaryFile
+
+      def Create(*args, **kwargs):
+        temporary_files.append(create(*args, **kwargs))
+        return temporary_files[-1]
+
+      def Replace(*args):
+        self.assertTrue(temporary_files[-1].file.closed)
+        replace(*args)
+
+      replace = os.replace
+      with mock.patch.object(tempfile, 'NamedTemporaryFile', Create):
+        with mock.patch.object(os, 'replace', side_effect=Replace) as mocked:
+          driver.load_grammar(str(source), gp=str(target))
+      mocked.assert_called_once()
+      self.assertEqual({source, target}, set(root.iterdir()))
+
   def testDamagedCacheIsReplaced(self):
     with tempfile.TemporaryDirectory() as directory:
       root = Path(directory)

@@ -92,12 +92,12 @@ class Grammar(object):
     # - We're writing a tempfile first so that there is no chance
     #   for someone to read a half-written file from this very spot
     #   while we're were not done writing.
-    # - We're using ``os.rename`` to sure not copy data around (which
+    # - We're using ``os.replace`` to sure not copy data around (which
     #   would get us back to square one with a reading-half-written file
     #   race condition).
     # - We're making the tempfile go to the same directory as the eventual
     #   target ``filename`` so that there is no chance of failing from
-    #   cross-file-system renames in ``os.rename``.
+    #   cross-file-system renames in ``os.replace``.
     # - We're using the same prefix and suffix for the tempfile so if we
     #   ever have to leave a tempfile around for failure of deletion,
     #   it will have a reasonable filename extension and its name will help
@@ -111,16 +111,17 @@ class Grammar(object):
         dir=tempfile_dir,
         delete=False) as f:
       pickle.dump(self.__dict__, f.file, pickle.HIGHEST_PROTOCOL)
+    # Windows can neither rename nor remove a file that is still open.
+    try:
+      os.replace(f.name, filename)
+    except OSError:
+      # This makes sure that we do not leave the tempfile around
+      # unless we have to...
       try:
-        os.rename(f.name, filename)
+        os.remove(f.name)
       except OSError:
-        # This makes sure that we do not leave the tempfile around
-        # unless we have to...
-        try:
-          os.remove(f.name)
-        except OSError:
-          pass
-        raise
+        pass
+      raise
 
   def load(self, filename):
     """Load the grammar tables from a pickle file."""
