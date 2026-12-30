@@ -14,14 +14,14 @@
 - Use [LibCST](https://github.com/Instagram/LibCST) 1.9 or newer as the sole
   Python parser and lower its immutable CST into a small mutable layout
   representation, retaining the existing formatting policies and line-breaking
-  algorithm. See [LIBCST_MIGRATION.md](LIBCST_MIGRATION.md).
+  algorithm.
 - Require Python 3.9 or newer.
 - `FormatTree` now accepts `libcst.Module`.
 - Report LibCST syntax diagnostics with filename, line, and column. Inputs
   formerly admitted only by the legacy grammar may now be rejected. So are a few
   rare kinds of valid Python, such as a starred base class after a keyword
-  argument; see the
-  [known restrictions](LIBCST_MIGRATION.md#known-restrictions).
+  argument; see
+  [the README](README.md#python-features-not-yet-supported).
 
 ### Fixed
 - Don't hang on a comment followed by a line with nothing but a backslash. Such

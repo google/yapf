@@ -76,14 +76,33 @@ $ pipx run --spec='tox<4' tox -e bdist_wheel -e sdist
 
 ## Parser and layout changes
 
-Read [LIBCST_MIGRATION.md](LIBCST_MIGRATION.md) before changing the front end.
-`libcst.parse_module` is the only Python parser. `yapf/layout/frontend.py`
-materializes formatting tokens from LibCST code generation and lowers typed
-nodes to formatting contexts; do not introduce a fallback grammar or lexer.
+`libcst.parse_module` is the only Python parser. `yapf/layout/frontend.py` runs
+LibCST's code generator, splits what it emits into tokens, and groups them by
+the LibCST nodes they belong to. The result is the mutable tree in
+`yapf/layout/tree.py`, which the other passes in `yapf/layout` annotate. It never
+lexes or parses source, and it never changes the LibCST module.
 
-The adapter uses one private code-generation hook, so LibCST upgrades must
-run the frontend contract tests, the full suite, exact-output comparisons,
-AST-preservation checks, and idempotence checks. Test source distributions and
-wheels as well as a checkout. The supported interpreter/OS matrix is defined
-in `tox.ini` and `.github/workflows/ci.yml`; local success does not imply that
-the remote matrix has passed.
+- **Exact source:** the front end compares the generated code with the source. It
+  puts back whitespace that LibCST loses, such as the spaces before the colon in
+  `except A :`, and recovers indented comments at the end of the file with a
+  second parse. Any other difference is an error, so a file is never damaged.
+- **New nodes:** a LibCST node without a `Lower_` method is rejected.
+  `libcst_frontend_test.py` fails if the installed LibCST has such a node.
+- **Deep nesting:** LibCST nests `elif` clauses and operator, method and string
+  chains. The front end therefore runs in a thread with a large stack, and raises
+  the global recursion limit while it handles a file that needs it. On Python 3.9
+  and 3.10, an endless recursion in another thread at that moment overflows its
+  stack instead of raising `RecursionError`. Python 3.12 and 3.13 raise
+  `RecursionError` above about 5000 nested nodes.
+
+### LibCST versions
+
+YAPF needs `libcst>=1.9.0,<2`. 1.9.0 is the first release with wheels and syntax
+for every Python version that YAPF supports. 1.10.0 is about ten times as fast.
+There is no cap on the minor version: LibCST is released more often than YAPF, and
+a cap would hold back other packages in the same environment. A release that
+breaks the front end causes errors, not damaged files.
+
+The front end uses one private interface, `libcst._nodes.internal.CodegenState`.
+CI runs the tests with the oldest and the newest release. For a new release, also
+compare the output on a large body of code with that of the previous one.

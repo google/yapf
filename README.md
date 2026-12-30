@@ -57,11 +57,6 @@ YAPF requires Python 3.9+ and LibCST 1.9 or newer. LibCST is installed with
 YAPF; running directly from a checkout still requires its dependencies.
 LibCST normally installs from a platform wheel. A source build requires Rust.
 
-Python syntax is parsed exclusively by LibCST. YAPF's existing style settings,
-line-breaking search, file API, and command-line interface remain in place.
-See [the migration notes](LIBCST_MIGRATION.md) for compatibility boundaries and
-the layout adapter's maintenance contract.
-
 
 ## Usage
 
@@ -359,13 +354,23 @@ optional arguments:
 ```
 
 ## Python features not yet supported
-YAPF accepts the syntax that the installed version of LibCST accepts. A few
-valid programs are rejected by LibCST and therefore by YAPF, with an error
-instead of output; see the
-[known restrictions](LIBCST_MIGRATION.md#known-restrictions).
+YAPF accepts the syntax that the installed version of LibCST accepts. LibCST
+(last checked: 1.10.0) rejects a few valid programs. YAPF reports an error for
+these and leaves the file alone:
 
-String literals, including f-strings recognized by LibCST, remain opaque to the
-layout engine: their contents are preserved, not reformatted.
+* `class C(metaclass=M, *bases): pass`. Write `class C(*bases, metaclass=M)`.
+* `(x): int = 1`, with parentheses around an annotated name.
+* A comprehension with a line break between `async` and `for`.
+* Adjacent template strings, `t"a" t"b"`.
+* The `<>` operator after `from __future__ import barry_as_FLUFL`.
+* Indentation that reaches the same column with different characters, such as a
+  tab in one line and a space and a tab in the next one.
+
+The contents of strings, including f-strings, are not formatted.
+
+LibCST's parser is recursive. Source that nests tens of thousands of expressions
+can crash the interpreter, so don't format untrusted source in a process that has
+to survive it.
 
 ## Knobs
 

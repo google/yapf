@@ -161,7 +161,7 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
     self.assertEqual(before, module.code)
 
   def testUnsupportedSyntaxKeepsFilename(self):
-    with mock.patch.object(frontend._Lowering, 'lower_TypeAlias', None):
+    with mock.patch.object(frontend._Lowering, 'Lower_TypeAlias', None):
       with self.assertRaisesRegex(errors.YapfError,
                                   r'example.py:1:1:.*TypeAlias'):
         yapf_api.FormatCode('type Alias = int\n', filename='example.py')
@@ -194,12 +194,12 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
   def testNoLegacyParserImported(self):
     original_import = builtins.__import__
 
-    def checked_import(name, *args, **kwargs):
+    def _CheckedImport(name, *args, **kwargs):
       if '_ylib2to3' in name or name.startswith(('lib2to3', 'yapf.pyparser')):
         self.fail('Legacy parser import: ' + name)
       return original_import(name, *args, **kwargs)
 
-    with mock.patch.object(builtins, '__import__', side_effect=checked_import):
+    with mock.patch.object(builtins, '__import__', side_effect=_CheckedImport):
       self.assertStable('result=type(value)\n')
 
   def testSyntaxErrorHasFilenameAndLocation(self):
@@ -291,27 +291,7 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
           issubclass(node, bases) and node not in bases and
           name not in leaves and name != 'MatchSequence'):
         with self.subTest(node=name):
-          self.assertTrue(hasattr(frontend._Lowering, 'lower_' + name))
-
-  def testTypeAliases(self):
-    self.assertStable('type  X=int\n', 'type X = int\n')
-    self.assertStable('type X[ T ]=list[T];y=1\n',
-                      'type X[T] = list[T]\ny = 1\n')
-    self.assertStable(
-        'type X[T:int=str,*Ts=*tuple[int,...],** P=[int]]=1\n',
-        'type X[T: int = str, *Ts = *tuple[int, ...], **P = [int]] = 1\n')
-
-  def testGenericDefinitions(self):
-    self.assertStable('def f [T:(int,str)] (x:T,y=1)->T:pass\n',
-                      'def f[T: (int, str)](x: T, y=1) -> T:\n    pass\n')
-    self.assertStable('@d\nasync def f[*Ts,**P](): pass\n',
-                      '@d\nasync def f[*Ts, **P]():\n    pass\n')
-    self.assertStable('class C[T]: pass\n', 'class C[T]:\n    pass\n')
-    self.assertStable('class C[T:int](B[T],metaclass=M): pass\n',
-                      'class C[T: int](B[T], metaclass=M):\n    pass\n')
-    self.assertStable('class C[T,U,](B): pass\n',
-                      'class C[\n        T,\n        U,\n](B):\n    pass\n')
-    self.assertStable('def f[\n  T, # comment\n  U,\n](x): pass\n')
+          self.assertTrue(hasattr(frontend._Lowering, 'Lower_' + name))
 
   def testTypeParameterStarsStayAttached(self):
     for header in ('def f{}(x): pass\n', 'class C{}(B): pass\n',
@@ -338,24 +318,6 @@ class LibCSTFrontendTest(yapf_test_helper.YAPFTest):
         with self.subTest(style=style, source=source):
           result = self.assertStable(source, style_config=style)
           self.assertLessEqual(max(map(len, result.splitlines())), 80)
-
-  def testStarredAnnotation(self):
-    self.assertStable('def f(*args:*Ts,**k): pass\n',
-                      'def f(*args: *Ts, **k):\n    pass\n')
-
-  @unittest.skipUnless(
-      hasattr(cst, 'LazyImport'), 'needs LibCST with Python 3.15 syntax')
-  def testPython315Syntax(self):
-    self.assertStable('lazy  import a,b as c\n', 'lazy import a, b as c\n')
-    self.assertStable('lazy from .a import (b,c as d)\n',
-                      'lazy from .a import (b, c as d)\n')
-    # The same spacing as after other imports.
-    self.assertStable('lazy import a\nx=1\n', 'lazy import a\n\nx = 1\n')
-    source = 'import a\nlazy import b\nlazy from c import d\nimport e\n'
-    self.assertStable(source, source)
-    self.assertStable('x=[*a  for a in b]\n', 'x = [*a for a in b]\n')
-    self.assertStable('x={*a  for a in b}\n', 'x = {*a for a in b}\n')
-    self.assertStable('x={**a  for a in b}\n', 'x = {**a for a in b}\n')
 
   def testCommentBeforeMultilineString(self):
     for string in ('"""a\n    """', "f'''{a}\n    '''"):

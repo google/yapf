@@ -125,7 +125,7 @@ class _Emissions(CodegenState):
     self.offset = 0
     self.lost_line = None
 
-  def _restore_whitespace(self, value):
+  def _RestoreWhitespace(self, value):
     """Emit the source's whitespace up to value if LibCST left it out."""
     source, end = self.source, self.offset
     while not source.startswith(value, end):
@@ -135,18 +135,18 @@ class _Emissions(CodegenState):
         self.source = None
         return
       end = match.end()
-    self._skip_to(end)
+    self._SkipTo(end)
     self.offset = end + len(value)
 
-  def _skip_to(self, end):
+  def _SkipTo(self, end):
     lost = self.source[self.offset:end]
     if lost:
       self.tokens.append(lost)
       self.pending += lost
-      self._position(lost)
+      self._AdvancePosition(lost)
       self.offset = end
 
-  def finish(self):
+  def Finish(self):
     """Check that nothing but whitespace is left of the source."""
     if self.source is None:
       return
@@ -157,7 +157,7 @@ class _Emissions(CodegenState):
         self.lost_line = self.line
         return
       end = match.end()
-    self._skip_to(end)
+    self._SkipTo(end)
 
   def before_codegen(self, node):
     if id(node) in self.starts:
@@ -169,14 +169,14 @@ class _Emissions(CodegenState):
     self.spans[id(node)] = (self.starts[id(node)], len(self.leaves))
     self.stack.pop()
 
-  def _position(self, text):
+  def _AdvancePosition(self, text):
     if '\n' in text:
       self.line += text.count('\n')
       self.column = len(text.rsplit('\n', 1)[-1])
     else:
       self.column += len(text)
 
-  def _leaf(self, kind, text, position=None):
+  def _AddLeaf(self, kind, text, position=None):
     # A string leaf is created after its (possibly multi-line) text has been
     # emitted, so its start is passed in instead of being the current position.
     position = position or (self.line, self.column)
@@ -217,38 +217,38 @@ class _Emissions(CodegenState):
       elif self.opaque:
         self.lost_line, self.source = self.line, None
       else:
-        self._restore_whitespace(value)
+        self._RestoreWhitespace(value)
     self.tokens.append(value)
     if self.opaque:
-      self._position(value)
+      self._AdvancePosition(value)
       return
     # LibCST's node classes are final, and isinstance is slow for them.
     owner = type(self.stack[-1]) if self.stack else None
     if owner in _TRIVIA_NODES:
       self.pending += value
     elif owner is cst.Name:
-      self._leaf(_NAME_TYPES.get(value, token.NAME), value)
+      self._AddLeaf(_NAME_TYPES.get(value, token.NAME), value)
     elif owner is cst.Newline:
       # Only a statement/block header's trailing newline ends a logical line.
       if (len(self.stack) >= 3 and
           type(self.stack[-2]) is cst.TrailingWhitespace and
           type(self.stack[-3]) is not cst.ParenthesizedWhitespace):
-        self._leaf(token.NEWLINE, value)
+        self._AddLeaf(token.NEWLINE, value)
       else:
         self.pending += value
     elif not value.strip():
       self.pending += value
     elif owner in _NUMBER_NODES:
-      self._leaf(token.NUMBER, value)
+      self._AddLeaf(token.NUMBER, value)
     else:
       for kind, text in _SplitFragment(value):
         if kind is None:
           self.pending += text
         else:
-          self._leaf(kind, text)
-        self._position(text)
+          self._AddLeaf(kind, text)
+        self._AdvancePosition(text)
       return
-    self._position(value)
+    self._AdvancePosition(value)
 
   def add_indent_tokens(self):
     for indent in self.indent_tokens:
@@ -256,20 +256,21 @@ class _Emissions(CodegenState):
 
   def increase_indent(self, value):
     super().increase_indent(value)
-    self.pending_indent = self._leaf(token.INDENT, ''.join(self.indent_tokens),
-                                     (self.line, 0))
+    self.pending_indent = self._AddLeaf(token.INDENT,
+                                        ''.join(self.indent_tokens),
+                                        (self.line, 0))
 
   def decrease_indent(self):
     super().decrease_indent()
-    self._leaf(token.DEDENT, '', (self.line, self.column))
+    self._AddLeaf(token.DEDENT, '', (self.line, self.column))
 
   def record_syntactic_position(self, node, **kwargs):
     if type(node) in _STRING_NODES and not self.opaque:
-      return self._string()
+      return self._StringContext()
     return _NO_CONTEXT
 
   @contextmanager
-  def _string(self):
+  def _StringContext(self):
     """Combine the tokens emitted in this context to a single string leaf."""
     if self.source is not None:
       end = self.offset
@@ -277,7 +278,7 @@ class _Emissions(CodegenState):
       while match:
         end = match.end()
         match = self.losable.match(self.source, end)
-      self._skip_to(end)
+      self._SkipTo(end)
     start = len(self.tokens)
     position = (self.line, self.column)
     self.opaque += 1
@@ -285,7 +286,7 @@ class _Emissions(CodegenState):
       yield
     finally:
       self.opaque -= 1
-    self._leaf(token.STRING, ''.join(self.tokens[start:]), position)
+    self._AddLeaf(token.STRING, ''.join(self.tokens[start:]), position)
 
 
 # LibCST nests 'elif' clauses, operator chains, method chains and implicitly
@@ -389,7 +390,7 @@ def _Emit(module, source=None, losable=_LOSABLE_WHITESPACE_OR_BACKSLASH):
   """Generate module's code once, recording its tokens and node spans."""
   state = _Emissions(module, source, losable)
   module._codegen(state)
-  state.finish()
+  state.Finish()
   return state
 
 
@@ -520,9 +521,9 @@ def _Lower(module, state):
     module = module.deep_clone()
     state = _Emit(module)
   _DropFinalContinuations(state)
-  state._leaf(token.ENDMARKER, '')
+  state._AddLeaf(token.ENDMARKER, '')
   try:
-    result = _Lowering(state).lower(module)
+    result = _Lowering(state).Lower(module)
   except UnsupportedSyntaxError as exc:
     exc.filename = '<unknown>'
     if exc.lineno is None:
@@ -540,10 +541,10 @@ class _Lowering:
     self.tokens = state.leaves
     self.spans = state.spans
 
-  def span(self, node):
+  def Span(self, node):
     return self.spans[id(node)]
 
-  def group(self, name, start, end, parts=(), force=False, flatten=()):
+  def Group(self, name, start, end, parts=(), force=False, flatten=()):
     children = []
     cursor = start
     for part in sorted((p for p in parts if p is not None),
@@ -567,280 +568,280 @@ class _Lowering:
     result._start, result._end = start, end
     return result
 
-  def combine(self, name, node, parts=(), force=False, flatten=()):
-    return self.group(name, *self.span(node), parts, force, flatten)
+  def Combine(self, name, node, parts=(), force=False, flatten=()):
+    return self.Group(name, *self.Span(node), parts, force, flatten)
 
-  def lower(self, node, tuple_kind='testlist_star_expr'):
+  def Lower(self, node, tuple_kind='testlist_star_expr'):
     if node is None:
       return None
     if isinstance(node, cst.Module):
-      return self.lower_Module(node)
+      return self.Lower_Module(node)
     if isinstance(node, (cst.MatchValue, cst.MatchSingleton)):
       # These forward the parentheses of the expression that they consist of.
-      return self.lower(node.value)
-    start, end = self.span(node)
+      return self.Lower(node.value)
+    start, end = self.Span(node)
     if start == end:
       return None
-    method = getattr(self, 'lower_' + type(node).__name__, None)
+    method = getattr(self, 'Lower_' + type(node).__name__, None)
     # All expression parentheses are explicit LibCST fields. Preserve each
     # pair as a separate bracket group; this does not inspect source grammar.
     lpar = getattr(node, 'lpar', ())
     rpar = getattr(node, 'rpar', ())
     parens = len(lpar) if isinstance(lpar, (tuple, list)) else 0
     if parens and isinstance(node, (cst.BaseExpression, cst.MatchPattern)):
-      inner_start = self.span(lpar[-1])[1]
-      inner_end = self.span(rpar[0])[0]
+      inner_start = self.Span(lpar[-1])[1]
+      inner_end = self.Span(rpar[0])[0]
       self.spans[id(node)] = (inner_start, inner_end)
       try:
-        result = self._lower_core(
+        result = self._LowerCore(
             node, method,
             'testlist_gexp' if isinstance(node, cst.Tuple) else tuple_kind)
       finally:
         self.spans[id(node)] = (start, end)
       for left, right in zip(reversed(lpar), rpar):
-        result = self.group('atom',
-                            self.span(left)[0],
-                            self.span(right)[1], [result], True)
+        result = self.Group('atom',
+                            self.Span(left)[0],
+                            self.Span(right)[1], [result], True)
       return result
-    return self._lower_core(node, method, tuple_kind)
+    return self._LowerCore(node, method, tuple_kind)
 
-  def _lower_core(self, node, method, tuple_kind):
+  def _LowerCore(self, node, method, tuple_kind):
     if isinstance(node, cst.Tuple):
-      return self.sequence(node, node.elements, tuple_kind)
+      return self.Sequence(node, node.elements, tuple_kind)
     if method is not None:
       return method(node)
     if isinstance(node,
                   (cst.Name, cst.Integer, cst.Float, cst.Imaginary,
                    cst.SimpleString, cst.FormattedString, cst.TemplatedString,
                    cst.Ellipsis, cst.Pass, cst.Break, cst.Continue)):
-      return self.combine('atom', node)
-    leaf = self.tokens[self.span(node)[0]]
+      return self.Combine('atom', node)
+    leaf = self.tokens[self.Span(node)[0]]
     raise UnsupportedSyntaxError(
         'No layout rule for LibCST %s' % type(node).__name__,
         ('<unknown>', leaf.lineno, leaf.column + 1, None))
 
-  def lower_Module(self, node):
-    return self.group('file_input', 0, len(self.tokens),
-                      [self.lower(s) for s in node.body], True)
+  def Lower_Module(self, node):
+    return self.Group('file_input', 0, len(self.tokens),
+                      [self.Lower(s) for s in node.body], True)
 
-  def lower_SimpleStatementLine(self, node):
-    return self.combine('simple_stmt', node, [self.lower(s) for s in node.body],
+  def Lower_SimpleStatementLine(self, node):
+    return self.Combine('simple_stmt', node, [self.Lower(s) for s in node.body],
                         True)
 
-  lower_SimpleStatementSuite = lower_SimpleStatementLine
+  Lower_SimpleStatementSuite = Lower_SimpleStatementLine
 
-  def lower_IndentedBlock(self, node):
-    return self.combine('suite', node, [self.lower(s) for s in node.body], True)
+  def Lower_IndentedBlock(self, node):
+    return self.Combine('suite', node, [self.Lower(s) for s in node.body], True)
 
-  def statement(self, name, node, parts=()):
-    start, end = self.span(node)
+  def Statement(self, name, node, parts=()):
+    start, end = self.Span(node)
     # Semicolons belong to the enclosing simple statement, not its expression.
     semi = getattr(node, 'semicolon', None)
     if isinstance(semi, cst.Semicolon):
-      end = self.span(semi)[0]
-    return self.group(name, start, end, parts)
+      end = self.Span(semi)[0]
+    return self.Group(name, start, end, parts)
 
-  def lower_TypeAlias(self, node):
-    return self.statement('expr_stmt', node, [
-        self.lower(node.name),
-        self.type_parameters(node.type_parameters),
-        self.lower(node.value)
+  def Lower_TypeAlias(self, node):
+    return self.Statement('expr_stmt', node, [
+        self.Lower(node.name),
+        self.TypeParameters(node.type_parameters),
+        self.Lower(node.value)
     ])
 
-  def type_parameters(self, node):
+  def TypeParameters(self, node):
     """Lower the bracketed parameters of a generic definition or alias."""
     if node is None:
       return None
     parts = []
     for param in node.params:
-      start, end = self.span(param)
+      start, end = self.Span(param)
       if isinstance(param.comma, cst.Comma):
-        end = self.span(param.comma)[0]
+        end = self.Span(param.comma)[0]
       variable = param.param
       if isinstance(variable, cst.TypeVar) and variable.bound:
-        part = self.combine(
+        part = self.Combine(
             'tname', variable,
-            [self.lower(variable.name),
-             self.lower(variable.bound)])
+            [self.Lower(variable.name),
+             self.Lower(variable.bound)])
       else:
-        part = self.combine('star_expr', variable, [self.lower(variable.name)])
-      default = self.lower(param.default)
+        part = self.Combine('star_expr', variable, [self.Lower(variable.name)])
+      default = self.Lower(param.default)
       if param.star:
-        default = self.group('star_expr', default._start - 1, default._end,
+        default = self.Group('star_expr', default._start - 1, default._end,
                              [default])
-      parts.append(self.group('type_param', start, end, [part, default]))
-    start, end = self.span(node)
-    inner = self.group('subscriptlist', start + 1, end - 1, parts)
-    return self.group('trailer', start, end, [inner], True)
+      parts.append(self.Group('type_param', start, end, [part, default]))
+    start, end = self.Span(node)
+    inner = self.Group('subscriptlist', start + 1, end - 1, parts)
+    return self.Group('trailer', start, end, [inner], True)
 
-  def lower_Expr(self, node):
-    return self.lower(node.value)
+  def Lower_Expr(self, node):
+    return self.Lower(node.value)
 
-  def lower_Assign(self, node):
-    return self.statement('expr_stmt', node,
-                          [self.lower(t.target) for t in node.targets] +
-                          [self.lower(node.value)])
+  def Lower_Assign(self, node):
+    return self.Statement('expr_stmt', node,
+                          [self.Lower(t.target) for t in node.targets] +
+                          [self.Lower(node.value)])
 
-  def lower_AnnAssign(self, node):
-    ann = self.group(
+  def Lower_AnnAssign(self, node):
+    ann = self.Group(
         'annassign',
-        self.span(node.annotation)[0],
-        self.span(node.value or node.annotation)[1],
-        [self.lower(node.annotation.annotation),
-         self.lower(node.value)])
-    return self.statement('expr_stmt', node, [self.lower(node.target), ann])
+        self.Span(node.annotation)[0],
+        self.Span(node.value or node.annotation)[1],
+        [self.Lower(node.annotation.annotation),
+         self.Lower(node.value)])
+    return self.Statement('expr_stmt', node, [self.Lower(node.target), ann])
 
-  def lower_AugAssign(self, node):
-    return self.statement(
+  def Lower_AugAssign(self, node):
+    return self.Statement(
         'expr_stmt', node,
-        [self.lower(node.target),
-         self.lower(node.value, 'testlist')])
+        [self.Lower(node.target),
+         self.Lower(node.value, 'testlist')])
 
-  def lower_Del(self, node):
-    return self.statement('del_stmt', node,
-                          [self.lower(node.target, 'exprlist')])
+  def Lower_Del(self, node):
+    return self.Statement('del_stmt', node,
+                          [self.Lower(node.target, 'exprlist')])
 
-  def lower_Return(self, node):
-    return self.statement('return_stmt', node, [self.lower(node.value)])
+  def Lower_Return(self, node):
+    return self.Statement('return_stmt', node, [self.Lower(node.value)])
 
-  def lower_Raise(self, node):
-    return self.statement('raise_stmt', node, [
-        self.lower(node.exc),
-        self.lower(node.cause.item) if node.cause else None
+  def Lower_Raise(self, node):
+    return self.Statement('raise_stmt', node, [
+        self.Lower(node.exc),
+        self.Lower(node.cause.item) if node.cause else None
     ])
 
-  def lower_Assert(self, node):
-    return self.statement(
+  def Lower_Assert(self, node):
+    return self.Statement(
         'assert_stmt', node,
-        [self.lower(node.test), self.lower(node.msg)])
+        [self.Lower(node.test), self.Lower(node.msg)])
 
-  def lower_Global(self, node):
-    return self.statement('global_stmt', node)
+  def Lower_Global(self, node):
+    return self.Statement('global_stmt', node)
 
-  lower_Nonlocal = lower_Global
+  Lower_Nonlocal = Lower_Global
 
-  def dotted(self, node):
+  def Dotted(self, node):
     if isinstance(node, cst.Attribute):
-      return self.combine(
+      return self.Combine(
           'dotted_name',
-          node, [self.dotted(node.value),
-                 self.lower(node.attr)],
+          node, [self.Dotted(node.value),
+                 self.Lower(node.attr)],
           flatten=('dotted_name',))
-    return self.lower(node)
+    return self.Lower(node)
 
-  def alias(self, node, dotted):
-    start, end = self.span(node)
+  def Alias(self, node, dotted):
+    start, end = self.Span(node)
     if isinstance(node.comma, cst.Comma):
-      end = self.span(node.comma)[0]
-    return self.group('dotted_as_name' if dotted else 'import_as_name', start,
+      end = self.Span(node.comma)[0]
+    return self.Group('dotted_as_name' if dotted else 'import_as_name', start,
                       end, [
-                          self.dotted(node.name),
-                          self.lower(node.asname.name) if node.asname else None
+                          self.Dotted(node.name),
+                          self.Lower(node.asname.name) if node.asname else None
                       ])
 
-  def lower_Import(self, node):
-    parts = [self.alias(a, True) for a in node.names]
-    names = self.group('dotted_as_names', parts[0]._start, parts[-1]._end,
+  def Lower_Import(self, node):
+    parts = [self.Alias(a, True) for a in node.names]
+    names = self.Group('dotted_as_names', parts[0]._start, parts[-1]._end,
                        parts)
-    return self.statement('import_name', node, [names])
+    return self.Statement('import_name', node, [names])
 
-  lower_LazyImport = lower_Import
+  Lower_LazyImport = Lower_Import
 
-  def lower_ImportFrom(self, node):
-    parts = [self.dotted(node.module)] if node.module else []
+  def Lower_ImportFrom(self, node):
+    parts = [self.Dotted(node.module)] if node.module else []
     if not isinstance(node.names, cst.ImportStar):
-      aliases = [self.alias(a, False) for a in node.names]
-      end = self.span(node.names[-1])[1]
+      aliases = [self.Alias(a, False) for a in node.names]
+      end = self.Span(node.names[-1])[1]
       parts.append(
-          self.group('import_as_names', aliases[0]._start, end, aliases))
-    return self.statement('import_from', node, parts)
+          self.Group('import_as_names', aliases[0]._start, end, aliases))
+    return self.Statement('import_from', node, parts)
 
-  lower_LazyImportFrom = lower_ImportFrom
+  Lower_LazyImportFrom = Lower_ImportFrom
 
-  def lower_If(self, node):
+  def Lower_If(self, node):
     # LibCST nests each 'elif' in the previous clause; one group holds them all.
     parts = []
     clause = node
     while isinstance(clause, cst.If):
-      parts.extend([self.lower(clause.test), self.lower(clause.body)])
+      parts.extend([self.Lower(clause.test), self.Lower(clause.body)])
       clause = clause.orelse
-    parts.append(self.lower(clause))
-    return self.combine('if_stmt', node, parts, flatten=('if_stmt',))
+    parts.append(self.Lower(clause))
+    return self.Combine('if_stmt', node, parts, flatten=('if_stmt',))
 
-  def lower_Else(self, node):
-    return self.combine('if_stmt', node, [self.lower(node.body)])
+  def Lower_Else(self, node):
+    return self.Combine('if_stmt', node, [self.Lower(node.body)])
 
-  def lower_While(self, node):
-    return self.combine(
+  def Lower_While(self, node):
+    return self.Combine(
         'while_stmt',
         node,
-        [self.lower(node.test),
-         self.lower(node.body),
-         self.lower(node.orelse)],
+        [self.Lower(node.test),
+         self.Lower(node.body),
+         self.Lower(node.orelse)],
         flatten=('if_stmt',))
 
-  def asynchronous(self, name, node, parts):
-    start, end = self.span(node)
+  def Asynchronous(self, name, node, parts):
+    start, end = self.Span(node)
     if node.asynchronous:
-      inner = self.group(
+      inner = self.Group(
           name,
-          self.span(node.asynchronous)[1],
+          self.Span(node.asynchronous)[1],
           end,
           parts,
           flatten=('if_stmt',))
-      return self.group('async_stmt', start, end, [inner])
-    return self.group(name, start, end, parts, flatten=('if_stmt',))
+      return self.Group('async_stmt', start, end, [inner])
+    return self.Group(name, start, end, parts, flatten=('if_stmt',))
 
-  def lower_For(self, node):
-    return self.asynchronous('for_stmt', node, [
-        self.lower(node.target, 'exprlist'),
-        self.lower(node.iter),
-        self.lower(node.body),
-        self.lower(node.orelse)
+  def Lower_For(self, node):
+    return self.Asynchronous('for_stmt', node, [
+        self.Lower(node.target, 'exprlist'),
+        self.Lower(node.iter),
+        self.Lower(node.body),
+        self.Lower(node.orelse)
     ])
 
-  def lower_With(self, node):
+  def Lower_With(self, node):
     items = []
     for item in node.items:
-      start, end = self.span(item)
+      start, end = self.Span(item)
       if isinstance(item.comma, cst.Comma):
-        end = self.span(item.comma)[0]
+        end = self.Span(item.comma)[0]
       items.append(
-          self.group('asexpr_test', start, end, [
-              self.lower(item.item),
-              self.lower(item.asname.name) if item.asname else None
+          self.Group('asexpr_test', start, end, [
+              self.Lower(item.item),
+              self.Lower(item.asname.name) if item.asname else None
           ]))
     if node.lpar is not cst.MaybeSentinel.DEFAULT:
       # Parenthesized with-items are a comma-separated bracket container.
-      inner = self.group('testlist_gexp', items[0]._start,
-                         self.span(node.items[-1])[1], items)
+      inner = self.Group('testlist_gexp', items[0]._start,
+                         self.Span(node.items[-1])[1], items)
       items = [
-          self.group('atom',
-                     self.span(node.lpar)[0],
-                     self.span(node.rpar)[1], [inner])
+          self.Group('atom',
+                     self.Span(node.lpar)[0],
+                     self.Span(node.rpar)[1], [inner])
       ]
-    return self.asynchronous('with_stmt', node, items + [self.lower(node.body)])
+    return self.Asynchronous('with_stmt', node, items + [self.Lower(node.body)])
 
-  def lower_Try(self, node):
-    parts = [self.lower(node.body)]
+  def Lower_Try(self, node):
+    parts = [self.Lower(node.body)]
     for handler in node.handlers:
-      s, e = self.span(handler)
-      colon = self.span(handler.body)[0] - 1
+      s, e = self.Span(handler)
+      colon = self.Span(handler.body)[0] - 1
       parts.append(
-          self.group('except_clause', s, colon, [
-              self.lower(handler.type),
-              self.lower(handler.name.name) if handler.name else None
+          self.Group('except_clause', s, colon, [
+              self.Lower(handler.type),
+              self.Lower(handler.name.name) if handler.name else None
           ]))
-      parts.append(self.lower(handler.body))
-    parts.extend([self.lower(node.orelse), self.lower(node.finalbody)])
-    return self.combine('try_stmt', node, parts, flatten=('if_stmt',))
+      parts.append(self.Lower(handler.body))
+    parts.extend([self.Lower(node.orelse), self.Lower(node.finalbody)])
+    return self.Combine('try_stmt', node, parts, flatten=('if_stmt',))
 
-  lower_TryStar = lower_Try
+  Lower_TryStar = Lower_Try
 
-  def lower_Finally(self, node):
-    return self.combine('if_stmt', node, [self.lower(node.body)])
+  def Lower_Finally(self, node):
+    return self.Combine('if_stmt', node, [self.Lower(node.body)])
 
-  def parameters(self, node, kind='typedargslist'):
+  def Parameters(self, node, kind='typedargslist'):
     params = list(node.posonly_params) + list(node.params)
     if isinstance(node.star_arg, cst.Param):
       params.append(node.star_arg)
@@ -851,97 +852,97 @@ class _Lowering:
     for param in params:
       if param.annotation:
         # The annotation of *args has never been subject to split penalties.
-        part = self.group(
+        part = self.Group(
             'tname_star' if param is node.star_arg else 'tname',
-            self.span(param.name)[0],
-            self.span(param.annotation)[1],
-            [self.lower(param.name),
-             self.lower(param.annotation.annotation)])
+            self.Span(param.name)[0],
+            self.Span(param.annotation)[1],
+            [self.Lower(param.name),
+             self.Lower(param.annotation.annotation)])
         parts.append(part)
       else:
-        parts.append(self.lower(param.name))
+        parts.append(self.Lower(param.name))
       if param.default:
-        parts.append(self.lower(param.default))
-    return self.combine(kind, node, parts)
+        parts.append(self.Lower(param.default))
+    return self.Combine(kind, node, parts)
 
-  def lower_FunctionDef(self, node):
-    params = self.parameters(node.params)
-    left = self.span(node.type_parameters or node.name)[1]
-    right = self.span(node.params)[1] + 1
-    parameters = self.group('parameters', left, right, [params], True)
+  def Lower_FunctionDef(self, node):
+    params = self.Parameters(node.params)
+    left = self.Span(node.type_parameters or node.name)[1]
+    right = self.Span(node.params)[1] + 1
+    parameters = self.Group('parameters', left, right, [params], True)
     parts = [
-        self.lower(node.name),
-        self.type_parameters(node.type_parameters), parameters,
-        self.lower(node.returns.annotation) if node.returns else None,
-        self.lower(node.body)
+        self.Lower(node.name),
+        self.TypeParameters(node.type_parameters), parameters,
+        self.Lower(node.returns.annotation) if node.returns else None,
+        self.Lower(node.body)
     ]
-    start, end = self.span(node)
-    def_start = self.span(node.name)[0] - 1
-    result = self.group('funcdef', def_start, end, parts, True)
+    start, end = self.Span(node)
+    def_start = self.Span(node.name)[0] - 1
+    result = self.Group('funcdef', def_start, end, parts, True)
     if node.asynchronous:
-      result = self.group('async_funcdef' if node.decorators else 'async_stmt',
-                          self.span(node.asynchronous)[0], end, [result])
+      result = self.Group('async_funcdef' if node.decorators else 'async_stmt',
+                          self.Span(node.asynchronous)[0], end, [result])
     if node.decorators:
-      decorators = [self.lower(d) for d in node.decorators]
-      deco = self.group('decorators', decorators[0]._start, decorators[-1]._end,
+      decorators = [self.Lower(d) for d in node.decorators]
+      deco = self.Group('decorators', decorators[0]._start, decorators[-1]._end,
                         decorators)
-      result = self.group('decorated', start, end, [deco, result])
+      result = self.Group('decorated', start, end, [deco, result])
     return result
 
-  def lower_ClassDef(self, node):
-    args = [self.argument(a) for a in tuple(node.bases) + tuple(node.keywords)]
+  def Lower_ClassDef(self, node):
+    args = [self.Argument(a) for a in tuple(node.bases) + tuple(node.keywords)]
     parts = [
-        self.lower(node.name),
-        self.type_parameters(node.type_parameters),
-        self.lower(node.body)
+        self.Lower(node.name),
+        self.TypeParameters(node.type_parameters),
+        self.Lower(node.body)
     ]
     if args:
       parts.append(
-          self.group(
+          self.Group(
               'arglist', args[0]._start,
-              self.span((tuple(node.bases) + tuple(node.keywords))[-1])[1],
+              self.Span((tuple(node.bases) + tuple(node.keywords))[-1])[1],
               args))
-    start, end = self.span(node)
-    result = self.group('classdef',
-                        self.span(node.name)[0] - 1, end, parts, True)
+    start, end = self.Span(node)
+    result = self.Group('classdef',
+                        self.Span(node.name)[0] - 1, end, parts, True)
     if node.decorators:
-      decorators = [self.lower(d) for d in node.decorators]
-      deco = self.group('decorators', decorators[0]._start, decorators[-1]._end,
+      decorators = [self.Lower(d) for d in node.decorators]
+      deco = self.Group('decorators', decorators[0]._start, decorators[-1]._end,
                         decorators)
-      result = self.group('decorated', start, end, [deco, result])
+      result = self.Group('decorated', start, end, [deco, result])
     return result
 
-  def lower_Decorator(self, node):
-    return self.combine('decorator', node, [self.lower(node.decorator)])
+  def Lower_Decorator(self, node):
+    return self.Combine('decorator', node, [self.Lower(node.decorator)])
 
-  def lower_Lambda(self, node):
-    return self.combine(
+  def Lower_Lambda(self, node):
+    return self.Combine(
         'lambdef', node,
-        [self.parameters(node.params, 'varargslist'),
-         self.lower(node.body)])
+        [self.Parameters(node.params, 'varargslist'),
+         self.Lower(node.body)])
 
-  def lower_IfExp(self, node):
-    return self.combine(
+  def Lower_IfExp(self, node):
+    return self.Combine(
         'test', node,
-        [self.lower(node.body),
-         self.lower(node.test),
-         self.lower(node.orelse)])
+        [self.Lower(node.body),
+         self.Lower(node.test),
+         self.Lower(node.orelse)])
 
-  def lower_NamedExpr(self, node):
-    return self.combine('namedexpr_test', node,
-                        [self.lower(node.target),
-                         self.lower(node.value)])
+  def Lower_NamedExpr(self, node):
+    return self.Combine('namedexpr_test', node,
+                        [self.Lower(node.target),
+                         self.Lower(node.value)])
 
-  def lower_Yield(self, node):
+  def Lower_Yield(self, node):
     if isinstance(node.value, cst.From):
-      arg = self.combine('yield_arg', node.value, [self.lower(node.value.item)])
+      arg = self.Combine('yield_arg', node.value, [self.Lower(node.value.item)])
     else:
-      arg = self.lower(node.value)
-    return self.combine('yield_expr', node, [arg])
+      arg = self.Lower(node.value)
+    return self.Combine('yield_expr', node, [arg])
 
-  def lower_Await(self, node):
-    return self.combine(
-        'power', node, [self.lower(node.expression)], flatten=('power',))
+  def Lower_Await(self, node):
+    return self.Combine(
+        'power', node, [self.Lower(node.expression)], flatten=('power',))
 
   _binary_roles = {
       cst.Add: 'arith_expr',
@@ -961,267 +962,267 @@ class _Lowering:
       cst.Or: 'or_test',
   }
 
-  def lower_BinaryOperation(self, node):
+  def Lower_BinaryOperation(self, node):
     role = self._binary_roles[type(node.operator)]
     # Left-associative operator chains share one formatting precedence group.
-    return self.extend(role, node, self.lower(node.left),
-                       self.lower(node.right))
+    return self.Extend(role, node, self.Lower(node.left),
+                       self.Lower(node.right))
 
-  def extend(self, role, node, left, right):
+  def Extend(self, role, node, left, right):
     """Group left and right, or append to left if it is such a group already.
 
     LibCST nests chains to the left. Growing one group in place keeps a chain
     flat without copying its children for every link.
     """
     if not isinstance(left, Node) or left.type.name != role:
-      return self.combine(role, node, [left, right])
+      return self.Combine(role, node, [left, right])
     for child in self.tokens[left._end:right._start]:
       left.append_child(child)
     left.append_child(right)
     left._end = right._end
     return left
 
-  lower_BooleanOperation = lower_BinaryOperation
+  Lower_BooleanOperation = Lower_BinaryOperation
 
-  def lower_UnaryOperation(self, node):
-    return self.combine(
+  def Lower_UnaryOperation(self, node):
+    return self.Combine(
         'not_test' if isinstance(node.operator, cst.Not) else 'factor', node,
-        [self.lower(node.expression)])
+        [self.Lower(node.expression)])
 
-  def lower_Comparison(self, node):
-    parts = [self.lower(node.left)]
+  def Lower_Comparison(self, node):
+    parts = [self.Lower(node.left)]
     for comparison in node.comparisons:
       op = comparison.operator
       if isinstance(op, (cst.NotIn, cst.IsNot)):
-        parts.append(self.combine('comp_op', op))
-      parts.append(self.lower(comparison.comparator))
-    return self.combine('comparison', node, parts)
+        parts.append(self.Combine('comp_op', op))
+      parts.append(self.Lower(comparison.comparator))
+    return self.Combine('comparison', node, parts)
 
-  def argument(self, node):
-    s, e = self.span(node)
+  def Argument(self, node):
+    s, e = self.Span(node)
     if isinstance(node.comma, cst.Comma):
-      e = self.span(node.comma)[0]
-    value = self.lower(node.value)
+      e = self.Span(node.comma)[0]
+    value = self.Lower(node.value)
     # An unparenthesized generator or walrus has an argument context, not an
     # extra context of its own.
     if isinstance(node.value,
                   (cst.GeneratorExp, cst.NamedExpr)) and not node.value.lpar:
-      value = self.group('argument', value._start, value._end,
+      value = self.Group('argument', value._start, value._end,
                          value.children if isinstance(value, Node) else [value])
-    return self.group('argument', s, e, [self.lower(node.keyword), value])
+    return self.Group('argument', s, e, [self.Lower(node.keyword), value])
 
-  def lower_Call(self, node):
-    base = self.lower(node.func)
-    s, e = self.span(node)
-    args = [self.argument(a) for a in node.args]
-    part = self.group('arglist', base._end + 1, e - 1, args)
-    trailer = self.group('trailer', base._end, e, [part], True)
-    return self.extend('power', node, base, trailer)
+  def Lower_Call(self, node):
+    base = self.Lower(node.func)
+    s, e = self.Span(node)
+    args = [self.Argument(a) for a in node.args]
+    part = self.Group('arglist', base._end + 1, e - 1, args)
+    trailer = self.Group('trailer', base._end, e, [part], True)
+    return self.Extend('power', node, base, trailer)
 
-  def lower_Attribute(self, node):
-    base = self.lower(node.value)
-    trailer = self.group('trailer', base._end,
-                         self.span(node)[1], [self.lower(node.attr)], True)
-    return self.extend('power', node, base, trailer)
+  def Lower_Attribute(self, node):
+    base = self.Lower(node.value)
+    trailer = self.Group('trailer', base._end,
+                         self.Span(node)[1], [self.Lower(node.attr)], True)
+    return self.Extend('power', node, base, trailer)
 
-  def lower_Subscript(self, node):
-    base = self.lower(node.value)
-    slices = [self.lower(s.slice) for s in node.slice]
-    args = self.group('subscriptlist',
-                      self.span(node.lbracket)[1],
-                      self.span(node.rbracket)[0], slices)
-    trailer = self.group('trailer', base._end, self.span(node)[1], [args], True)
-    return self.extend('power', node, base, trailer)
+  def Lower_Subscript(self, node):
+    base = self.Lower(node.value)
+    slices = [self.Lower(s.slice) for s in node.slice]
+    args = self.Group('subscriptlist',
+                      self.Span(node.lbracket)[1],
+                      self.Span(node.rbracket)[0], slices)
+    trailer = self.Group('trailer', base._end, self.Span(node)[1], [args], True)
+    return self.Extend('power', node, base, trailer)
 
-  def lower_Index(self, node):
-    value = self.lower(node.value)
+  def Lower_Index(self, node):
+    value = self.Lower(node.value)
     if isinstance(node.value, cst.NamedExpr) and not node.value.lpar:
-      return self.combine('subscript', node, value.children)
-    return self.combine('star_expr', node, [value]) if node.star else value
+      return self.Combine('subscript', node, value.children)
+    return self.Combine('star_expr', node, [value]) if node.star else value
 
-  def lower_Slice(self, node):
-    parts = [self.lower(node.lower), self.lower(node.upper)]
+  def Lower_Slice(self, node):
+    parts = [self.Lower(node.lower), self.Lower(node.upper)]
     if isinstance(node.second_colon, cst.Colon):
       parts.append(
-          self.group('sliceop',
-                     self.span(node.second_colon)[0],
-                     self.span(node)[1], [self.lower(node.step)]))
-    return self.combine('subscript', node, parts)
+          self.Group('sliceop',
+                     self.Span(node.second_colon)[0],
+                     self.Span(node)[1], [self.Lower(node.step)]))
+    return self.Combine('subscript', node, parts)
 
-  def sequence(self, node, elements, role):
+  def Sequence(self, node, elements, role):
     parts = []
     for element in elements:
       if isinstance(element, cst.StarredElement):
-        s, e = self.span(element)
+        s, e = self.Span(element)
         if isinstance(element.comma, cst.Comma):
-          e = self.span(element.comma)[0]
-        part = self.group('star_expr', s, e, [self.lower(element.value)])
+          e = self.Span(element.comma)[0]
+        part = self.Group('star_expr', s, e, [self.Lower(element.value)])
       else:
-        part = self.lower(element.value)
+        part = self.Lower(element.value)
       parts.append(part)
-    return self.combine(role, node, parts)
+    return self.Combine(role, node, parts)
 
-  def container(self, node, role, parts, flatten=()):
-    s, e = self.span(node)
-    inner = self.group(role, s + 1, e - 1, parts, flatten=flatten)
-    return self.group('atom', s, e, [inner], True)
+  def Container(self, node, role, parts, flatten=()):
+    s, e = self.Span(node)
+    inner = self.Group(role, s + 1, e - 1, parts, flatten=flatten)
+    return self.Group('atom', s, e, [inner], True)
 
-  def lower_List(self, node):
-    parts = [self.element(e) for e in node.elements]
-    return self.container(node, 'listmaker', parts)
+  def Lower_List(self, node):
+    parts = [self.Element(e) for e in node.elements]
+    return self.Container(node, 'listmaker', parts)
 
-  def element(self, node):
-    s, e = self.span(node)
+  def Element(self, node):
+    s, e = self.Span(node)
     if isinstance(node.comma, cst.Comma):
-      e = self.span(node.comma)[0]
+      e = self.Span(node.comma)[0]
     if isinstance(node, cst.StarredElement):
-      return self.group('star_expr', s, e, [self.lower(node.value)])
-    return self.lower(node.value)
+      return self.Group('star_expr', s, e, [self.Lower(node.value)])
+    return self.Lower(node.value)
 
-  lower_StarredElement = element
+  Lower_StarredElement = Element
 
-  def lower_Set(self, node):
-    return self.container(
+  def Lower_Set(self, node):
+    return self.Container(
         node,
-        'dictsetmaker', [self.element(e) for e in node.elements],
+        'dictsetmaker', [self.Element(e) for e in node.elements],
         flatten=('namedexpr_test',))
 
-  def lower_Dict(self, node):
+  def Lower_Dict(self, node):
     parts = []
     for element in node.elements:
       if isinstance(element, cst.DictElement):
-        parts.extend([self.lower(element.key), self.lower(element.value)])
+        parts.extend([self.Lower(element.key), self.Lower(element.value)])
       else:
-        parts.append(self.lower(element.value))
-    return self.container(node, 'dictsetmaker', parts)
+        parts.append(self.Lower(element.value))
+    return self.Container(node, 'dictsetmaker', parts)
 
-  def comp_for(self, node):
-    suffix = self.comp_for(node.inner_for_in) if node.inner_for_in else None
+  def CompFor(self, node):
+    suffix = self.CompFor(node.inner_for_in) if node.inner_for_in else None
     for cond in reversed(node.ifs):
-      end = suffix._end if suffix else self.span(cond)[1]
-      suffix = self.group('comp_if',
-                          self.span(cond)[0], end,
-                          [self.lower(cond.test), suffix])
-    return self.combine(
+      end = suffix._end if suffix else self.Span(cond)[1]
+      suffix = self.Group('comp_if',
+                          self.Span(cond)[0], end,
+                          [self.Lower(cond.test), suffix])
+    return self.Combine(
         'comp_for', node,
-        [self.lower(node.target, 'exprlist'),
-         self.lower(node.iter), suffix])
+        [self.Lower(node.target, 'exprlist'),
+         self.Lower(node.iter), suffix])
 
-  def lower_ListComp(self, node):
-    return self.container(
+  def Lower_ListComp(self, node):
+    return self.Container(
         node, 'listmaker',
-        [self.lower(node.elt), self.comp_for(node.for_in)])
+        [self.Lower(node.elt), self.CompFor(node.for_in)])
 
-  def lower_SetComp(self, node):
-    return self.container(
+  def Lower_SetComp(self, node):
+    return self.Container(
         node, 'dictsetmaker',
-        [self.lower(node.elt), self.comp_for(node.for_in)])
+        [self.Lower(node.elt), self.CompFor(node.for_in)])
 
-  def lower_DictComp(self, node):
-    return self.container(node, 'dictsetmaker', [
-        self.lower(node.key),
-        self.lower(node.value),
-        self.comp_for(node.for_in)
+  def Lower_DictComp(self, node):
+    return self.Container(node, 'dictsetmaker', [
+        self.Lower(node.key),
+        self.Lower(node.value),
+        self.CompFor(node.for_in)
     ])
 
-  def lower_StarredDictComp(self, node):
-    return self.container(node, 'dictsetmaker',
-                          [self.lower(node.value),
-                           self.comp_for(node.for_in)])
+  def Lower_StarredDictComp(self, node):
+    return self.Container(node, 'dictsetmaker',
+                          [self.Lower(node.value),
+                           self.CompFor(node.for_in)])
 
-  def lower_GeneratorExp(self, node):
-    return self.combine(
+  def Lower_GeneratorExp(self, node):
+    return self.Combine(
         'testlist_gexp', node,
-        [self.lower(node.elt), self.comp_for(node.for_in)])
+        [self.Lower(node.elt), self.CompFor(node.for_in)])
 
-  def lower_ConcatenatedString(self, node):
+  def Lower_ConcatenatedString(self, node):
     parts = []
     part = node
     while isinstance(part, cst.ConcatenatedString):
-      parts.append(self.lower(part.left))
+      parts.append(self.Lower(part.left))
       part = part.right
-    parts.append(self.lower(part))
-    return self.combine('atom', node, parts)
+    parts.append(self.Lower(part))
+    return self.Combine('atom', node, parts)
 
-  def lower_Match(self, node):
-    return self.combine('match_stmt', node,
-                        [self.lower(node.subject, 'subject_expr')] +
-                        [self.lower(case) for case in node.cases])
+  def Lower_Match(self, node):
+    return self.Combine('match_stmt', node,
+                        [self.Lower(node.subject, 'subject_expr')] +
+                        [self.Lower(case) for case in node.cases])
 
-  def lower_MatchCase(self, node):
-    parts = [self.pattern(node.pattern), self.lower(node.body)]
+  def Lower_MatchCase(self, node):
+    parts = [self.Pattern(node.pattern), self.Lower(node.body)]
     if node.guard:
       parts.append(
-          self.group('guard',
-                     self.span(node.guard)[0] - 1,
-                     self.span(node.guard)[1], [self.lower(node.guard)]))
-    return self.combine('case_block', node, parts)
+          self.Group('guard',
+                     self.Span(node.guard)[0] - 1,
+                     self.Span(node.guard)[1], [self.Lower(node.guard)]))
+    return self.Combine('case_block', node, parts)
 
-  def pattern(self, node, kind=Kind.pattern):
+  def Pattern(self, node, kind=Kind.pattern):
     """Lower a pattern whose 'as' has a context other than asexpr_test."""
-    result = self.lower(node)
+    result = self.Lower(node)
     if isinstance(node, cst.MatchAs) and not node.lpar and isinstance(
         result, Node):
       result.type = kind
     return result
 
-  def lower_MatchAs(self, node):
-    return self.combine('asexpr_test', node,
-                        [self.lower(node.pattern),
-                         self.lower(node.name)])
+  def Lower_MatchAs(self, node):
+    return self.Combine('asexpr_test', node,
+                        [self.Lower(node.pattern),
+                         self.Lower(node.name)])
 
-  def lower_MatchOr(self, node):
-    return self.combine('expr', node,
-                        [self.lower(e.pattern) for e in node.patterns])
+  def Lower_MatchOr(self, node):
+    return self.Combine('expr', node,
+                        [self.Lower(e.pattern) for e in node.patterns])
 
-  def lower_MatchStar(self, node):
-    start, end = self.span(node)
+  def Lower_MatchStar(self, node):
+    start, end = self.Span(node)
     if isinstance(node.comma, cst.Comma):
-      end = self.span(node.comma)[0]
-    return self.group('star_expr', start, end, [self.lower(node.name)])
+      end = self.Span(node.comma)[0]
+    return self.Group('star_expr', start, end, [self.Lower(node.name)])
 
-  def lower_MatchList(self, node):
+  def Lower_MatchList(self, node):
     if node.lbracket is None:
-      return self.combine('patterns', node, [
-          self.lower(p)
-          if isinstance(p, cst.MatchStar) else self.pattern(p.value)
+      return self.Combine('patterns', node, [
+          self.Lower(p)
+          if isinstance(p, cst.MatchStar) else self.Pattern(p.value)
           for p in node.patterns
       ])
     parts = [
-        self.lower(p if isinstance(p, cst.MatchStar) else p.value)
+        self.Lower(p if isinstance(p, cst.MatchStar) else p.value)
         for p in node.patterns
     ]
-    return self.container(node, 'listmaker', parts)
+    return self.Container(node, 'listmaker', parts)
 
-  def lower_MatchTuple(self, node):
-    return self.combine('testlist_gexp', node, [
-        self.lower(p if isinstance(p, cst.MatchStar) else p.value)
+  def Lower_MatchTuple(self, node):
+    return self.Combine('testlist_gexp', node, [
+        self.Lower(p if isinstance(p, cst.MatchStar) else p.value)
         for p in node.patterns
     ])
 
-  def lower_MatchMapping(self, node):
+  def Lower_MatchMapping(self, node):
     parts = []
     for element in node.elements:
-      parts.extend([self.lower(element.key), self.lower(element.pattern)])
+      parts.extend([self.Lower(element.key), self.Lower(element.pattern)])
     if node.rest:
-      parts.append(self.lower(node.rest))
-    return self.container(node, 'dictsetmaker', parts)
+      parts.append(self.Lower(node.rest))
+    return self.Container(node, 'dictsetmaker', parts)
 
-  def lower_MatchClass(self, node):
-    base = self.lower(node.cls)
+  def Lower_MatchClass(self, node):
+    base = self.Lower(node.cls)
     parts = [
-        self.lower(p) if isinstance(p, cst.MatchStar) else self.pattern(
+        self.Lower(p) if isinstance(p, cst.MatchStar) else self.Pattern(
             p.value, Kind.argument) for p in node.patterns
     ]
     for kw in node.kwds:
-      s, e = self.span(kw)
+      s, e = self.Span(kw)
       if isinstance(kw.comma, cst.Comma):
-        e = self.span(kw.comma)[0]
+        e = self.Span(kw.comma)[0]
       parts.append(
-          self.group(
+          self.Group(
               'argument', s, e,
-              [self.lower(kw.key), self.lower(kw.pattern)]))
-    s, e = self.span(node)
-    args = self.group('arglist', base._end + 1, e - 1, parts)
-    return self.extend('power', node, base,
-                       self.group('trailer', base._end, e, [args], True))
+              [self.Lower(kw.key), self.Lower(kw.pattern)]))
+    s, e = self.Span(node)
+    args = self.Group('arglist', base._end + 1, e - 1, parts)
+    return self.Extend('power', node, base,
+                       self.Group('trailer', base._end, e, [args], True))
