@@ -19,6 +19,7 @@ import unittest
 from yapf.pytree import pytree_utils
 from yapf.yapflib import format_decision_state
 from yapf.yapflib import logical_line
+from yapf.yapflib import object_state
 from yapf.yapflib import style
 
 from yapftests import yapf_test_helper
@@ -131,6 +132,23 @@ class FormatDecisionStateTest(yapf_test_helper.YAPFTest):
 
     clone = state.Clone()
     self.assertEqual(repr(state), repr(clone))
+
+  def testParameterListStateHashUsesParameterValues(self):
+    code = textwrap.dedent("""\
+        def f(a, b):
+          pass
+    """)
+    llines = yapf_test_helper.ParseAndUnwrap(code)
+    lline = logical_line.LogicalLine(0, _FilterLine(llines[0]))
+    lline.CalculateFormattingInformation()
+
+    opening_bracket = next(tok for tok in lline.tokens if tok.value == '(')
+    first = object_state.ParameterListState(opening_bracket, False, 0)
+    second = object_state.ParameterListState(opening_bracket, False, 0)
+    second.parameters = [param.Clone() for param in first.parameters]
+
+    self.assertEqual(hash(first), hash(second))
+    self.assertEqual(first, second)
 
 
 def _FilterLine(lline):

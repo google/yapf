@@ -185,7 +185,8 @@ class ParameterListState(object):
   def __hash__(self, *args, **kwargs):
     return hash(
         (self.opening_bracket, self.has_split_before_first_param,
-         self.opening_column, (hash(param) for param in self.parameters)))
+         self.opening_column,
+         tuple(hash(param) for param in self.parameters)))
 
 
 class Parameter(object):
