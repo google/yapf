@@ -261,8 +261,13 @@ def _SplitSemicolons(lines):
   return res
 
 
-DISABLE_PATTERN = r'^#.*\b(?:yapf:\s*disable|fmt: ?off)\b'
-ENABLE_PATTERN = r'^#.*\b(?:yapf:\s*enable|fmt: ?on)\b'
+# Allow a leading explanation, but ignore quoted directives and examples
+# with their own comment marker, such as "# x = 1  # yapf: disable".
+_COMMENT_PREFIX = r"""^#[^#\n]*(?<!["'`])\b"""
+_DISABLE_DIRECTIVE = r'(?:yapf:\s*disable|fmt: ?off)\b'
+DISABLE_PATTERN = _COMMENT_PREFIX + _DISABLE_DIRECTIVE
+ENABLE_PATTERN = _COMMENT_PREFIX + r'(?:yapf:\s*enable|fmt: ?on)\b'
+_TRAILING_DISABLE_PATTERN = r'^#.*\b' + _DISABLE_DIRECTIVE
 
 
 def _LineRangesToSet(line_ranges):
@@ -299,8 +304,8 @@ def _MarkLinesToFormat(llines, lines):
           disabled = False
       if was_disabled and disabled:
         uwline.disable = True
-    elif disabled or re.search(DISABLE_PATTERN, uwline.last.value.strip(),
-                               re.IGNORECASE):
+    elif disabled or re.search(_TRAILING_DISABLE_PATTERN,
+                               uwline.last.value.strip(), re.IGNORECASE):
       uwline.disable = True
 
 

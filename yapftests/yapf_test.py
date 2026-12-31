@@ -74,6 +74,25 @@ class FormatCodeTest(yapf_test_helper.YAPFTest):
     """)
     self._Check(code, code.replace('x=1', 'x = 1'))
 
+  def testQuotedEnableDoesNotEndDisabledBlock(self):
+    code = textwrap.dedent("""\
+        # yapf: disable
+        # No "# yapf: enable" until the table ends.
+        x   = [1,2,3]
+        # Last row
+        # done, yapf: enable
+        y=2
+    """)
+    self._Check(code, code.replace('y=2', 'y = 2'))
+
+  def testDirectiveExamplesDoNotDisableFormatting(self):
+    for example in ('# Use "# yapf: disable" for aligned tables.',
+                    '#   x = (1,2)  # yapf: disable',
+                    '# Use `fmt: off` to preserve layout.'):
+      with self.subTest(example=example):
+        code = f'# Examples\n{example}\n# End\nx=1\n'
+        self._Check(code, code.replace('x=1', 'x = 1'))
+
   def testNoEndingNewline(self):
     unformatted_code = textwrap.dedent("""\
         if True:
