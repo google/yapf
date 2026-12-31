@@ -261,9 +261,10 @@ def _SplitSemicolons(lines):
   return res
 
 
-# Allow a leading explanation, but ignore quoted directives and examples
-# with their own comment marker, such as "# x = 1  # yapf: disable".
-_COMMENT_PREFIX = r"""^#[^#\n]*(?<!["'`])\b"""
+# Allow another pragma before the directive, as in "# noqa  # fmt: off".
+# A reference like #123 is part of the text, not a new comment marker.
+_LEADING_PRAGMA = r"""\s*[a-z][\w-]*(?:\s*|:[^#\n"'`]*)#"""
+_COMMENT_PREFIX = rf"""^#+(?:{_LEADING_PRAGMA})*(?:[^#\n]|#\d)*(?<!["'`])\b"""
 _DISABLE_DIRECTIVE = r'(?:yapf:\s*disable|fmt: ?off)\b'
 DISABLE_PATTERN = _COMMENT_PREFIX + _DISABLE_DIRECTIVE
 ENABLE_PATTERN = _COMMENT_PREFIX + r'(?:yapf:\s*enable|fmt: ?on)\b'

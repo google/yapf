@@ -93,6 +93,13 @@ class FormatCodeTest(yapf_test_helper.YAPFTest):
         code = f'# Examples\n{example}\n# End\nx=1\n'
         self._Check(code, code.replace('x=1', 'x = 1'))
 
+  def testDirectivesAfterCommentPrefixes(self):
+    for prefix in ('##', '###', '# noqa  #', '# isort: off  #',
+                   '# type: ignore  #', '# Table for #123,'):
+      with self.subTest(prefix=prefix):
+        code = f'{prefix} yapf: disable\nx=1\n{prefix} fmt: on\ny=2\n'
+        self._Check(code, code.replace('y=2', 'y = 2'))
+
   def testNoEndingNewline(self):
     unformatted_code = textwrap.dedent("""\
         if True:
