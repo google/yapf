@@ -285,39 +285,23 @@ def _MarkLinesToFormat(llines, lines):
       uwline.disable = not lines.intersection(
           range(uwline.lineno, uwline.last.lineno + 1))
 
-  # Now go through the lines and disable any lines explicitly marked as
-  # disabled.
-  index = 0
-  while index < len(llines):
-    uwline = llines[index]
+  disabled = False
+  for uwline in llines:
     if uwline.is_comment:
-      if _DisableYAPF(uwline.first.value.strip()):
-        index += 1
-        while index < len(llines):
-          uwline = llines[index]
-          line = uwline.first.value.strip()
-          if uwline.is_comment and _EnableYAPF(line):
-            if not _DisableYAPF(line):
-              break
-          uwline.disable = True
-          index += 1
-    elif re.search(DISABLE_PATTERN, uwline.last.value.strip(), re.IGNORECASE):
+      # Consecutive comments form one logical line. Apply their directives
+      # in source order so the last one controls the following code.
+      was_disabled = disabled
+      for comment in uwline.first.value.split('\n'):
+        comment = comment.strip()
+        if re.search(DISABLE_PATTERN, comment, re.IGNORECASE):
+          disabled = True
+        elif re.search(ENABLE_PATTERN, comment, re.IGNORECASE):
+          disabled = False
+      if was_disabled and disabled:
+        uwline.disable = True
+    elif disabled or re.search(DISABLE_PATTERN, uwline.last.value.strip(),
+                               re.IGNORECASE):
       uwline.disable = True
-    index += 1
-
-
-def _DisableYAPF(line):
-  return (re.search(DISABLE_PATTERN,
-                    line.split('\n')[0].strip(), re.IGNORECASE) or
-          re.search(DISABLE_PATTERN,
-                    line.split('\n')[-1].strip(), re.IGNORECASE))
-
-
-def _EnableYAPF(line):
-  return (re.search(ENABLE_PATTERN,
-                    line.split('\n')[0].strip(), re.IGNORECASE) or
-          re.search(ENABLE_PATTERN,
-                    line.split('\n')[-1].strip(), re.IGNORECASE))
 
 
 def _GetUnifiedDiff(before, after, filename='code'):

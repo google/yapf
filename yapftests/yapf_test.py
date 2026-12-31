@@ -50,6 +50,30 @@ class FormatCodeTest(yapf_test_helper.YAPFTest):
     """)
     self._Check(unformatted_code, unformatted_code)
 
+  def testDirectivesInsideCommentBlocks(self):
+    code = textwrap.dedent("""\
+        # Keep the table aligned.
+        # yapf: disable
+        # First row
+        x   = [1,2,3]
+        # End of table
+        # yapf: enable
+        # Next value
+        y=2
+    """)
+    self._Check(code, code.replace('y=2', 'y = 2'))
+
+  def testLastDirectiveInCommentBlockWins(self):
+    code = textwrap.dedent("""\
+        # fmt: off
+        # fmt: on
+        x=1
+        # fmt: on
+        # fmt: off
+        y=2
+    """)
+    self._Check(code, code.replace('x=1', 'x = 1'))
+
   def testNoEndingNewline(self):
     unformatted_code = textwrap.dedent("""\
         if True:
