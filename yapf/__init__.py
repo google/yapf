@@ -70,6 +70,10 @@ def main(argv):
   Raises:
     YapfError: if none of the supplied files were Python files.
   """
+  return _Main(argv, reconfigure_stdin=False)
+
+
+def _Main(argv, reconfigure_stdin=False):
   parser = _BuildParser()
   args = parser.parse_args(argv[1:])
   style_config = args.style
@@ -87,6 +91,14 @@ def main(argv):
     if args.in_place or args.diff:
       parser.error('cannot use --in-place or --diff flags when reading '
                    'from stdin')
+
+    if (reconfigure_stdin and sys.stdin is sys.__stdin__ and
+        isinstance(sys.stdin, io.TextIOWrapper) and not sys.stdin.closed):
+      try:
+        sys.stdin.reconfigure(encoding='utf-8', errors='strict')
+      except io.UnsupportedOperation:
+        # If stdin was already read, retain its existing decoder and buffer.
+        pass
 
     original_source = []
     while True:
@@ -372,17 +384,10 @@ def _BuildParser():
 
 
 def run_main():  # pylint: disable=invalid-name
-  # The command-line entry point accepts UTF-8 source even on systems where
-  # the default text encoding differs. Unlike main(), it owns its stdin.
-  if (sys.stdin is sys.__stdin__ and isinstance(sys.stdin, io.TextIOWrapper) and
-      not sys.stdin.closed):
-    try:
-      sys.stdin.reconfigure(encoding='utf-8', errors='strict')
-    except io.UnsupportedOperation:
-      # If stdin was already read, retain its existing decoder and buffer.
-      pass
+  # The command-line entry point accepts UTF-8 source on stdin even on systems
+  # where the default text encoding differs. Unlike main(), it owns its stdin.
   try:
-    sys.exit(main(sys.argv))
+    sys.exit(_Main(sys.argv, reconfigure_stdin=True))
   except errors.YapfError as e:
     sys.stderr.write('yapf: ' + str(e) + '\n')
     sys.exit(1)

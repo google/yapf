@@ -191,6 +191,30 @@ class MainTest(yapf_test_helper.YAPFTest):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, expected)
 
+  def testRunMainDoesNotReconfigureStdinForFiles(self):
+    code = (
+        'import json, sys, yapf\n'
+        'before = sys.stdin.encoding\n'
+        'sys.argv = ["yapf", "--style-help", "--style=pep8"]\n'
+        'try:\n'
+        '  yapf.run_main()\n'
+        'except SystemExit as exc:\n'
+        '  status = exc.code\n'
+        'sys.stderr.write(json.dumps([status, before, sys.stdin.encoding]))\n'
+    )
+    env = dict(os.environ, PYTHONIOENCODING='latin-1')
+    result = subprocess.run([sys.executable, '-c', code],
+                            input=b'',
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            env=env,
+                            timeout=10)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    status, before, after = json.loads(result.stderr)
+    self.assertEqual(status, 0)
+    self.assertEqual(codecs.lookup(before).name, codecs.lookup('latin-1').name)
+    self.assertEqual(before, after)
+
   def testHelp(self):
     with captured_output() as (out, _):
       ret = yapf.main(['-', '--style-help', '--style=pep8'])
