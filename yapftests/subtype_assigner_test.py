@@ -43,6 +43,24 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
 
     self.assertEqual(list_of_expected, actual)
 
+  def testNestedComprehensionExpressionStartsWithLeadingComments(self):
+    code = textwrap.dedent("""\
+        x = [
+            # outer
+            [
+                # inner
+                i for i in row
+            ] for row in matrix
+        ]
+    """)
+    llines = yapf_test_helper.ParseAndUnwrap(code)
+    self.assertEqual(['[', 'i'], [
+        ft.value
+        for lline in llines
+        for ft in lline.tokens
+        if subtypes.COMP_EXPR_START in ft.subtypes
+    ])
+
   def testFuncDefDefaultAssign(self):
     self.maxDiff = None  # pylint: disable=invalid-name
     code = textwrap.dedent("""\
@@ -181,7 +199,7 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
         [
             ('return', {subtypes.NONE}),
             ('{', {subtypes.NONE}),
-            ('s', {subtypes.COMP_EXPR}),
+            ('s', {subtypes.COMP_EXPR, subtypes.COMP_EXPR_START}),
             ('.', {subtypes.COMP_EXPR}),
             ('lower', {subtypes.COMP_EXPR}),
             ('(', {subtypes.COMP_EXPR}),
@@ -218,7 +236,7 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
         [
             ('return', {subtypes.NONE}),
             ('{', {subtypes.NONE}),
-            ('s', {subtypes.COMP_EXPR}),
+            ('s', {subtypes.COMP_EXPR, subtypes.COMP_EXPR_START}),
             ('+', {subtypes.BINARY_OPERATOR, subtypes.COMP_EXPR}),
             ('s', {subtypes.COMP_EXPR}),
             ('.', {subtypes.COMP_EXPR}),
@@ -257,7 +275,7 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
         [
             ('return', {subtypes.NONE}),
             ('{', {subtypes.NONE}),
-            ('c', {subtypes.COMP_EXPR}),
+            ('c', {subtypes.COMP_EXPR, subtypes.COMP_EXPR_START}),
             ('.', {subtypes.COMP_EXPR}),
             ('lower', {subtypes.COMP_EXPR}),
             ('(', {subtypes.COMP_EXPR}),
@@ -337,7 +355,7 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
             ('{', {subtypes.NONE}),
             ('s', {
                 subtypes.DICTIONARY_KEY, subtypes.DICTIONARY_KEY_PART,
-                subtypes.COMP_EXPR
+                subtypes.COMP_EXPR, subtypes.COMP_EXPR_START
             }),
             (':', {subtypes.COMP_EXPR}),
             ('s', {subtypes.DICTIONARY_VALUE, subtypes.COMP_EXPR}),
@@ -379,7 +397,7 @@ class SubtypeAssignerTest(yapf_test_helper.YAPFTest):
             ('{', {subtypes.NONE}),
             ('c', {
                 subtypes.DICTIONARY_KEY, subtypes.DICTIONARY_KEY_PART,
-                subtypes.COMP_EXPR
+                subtypes.COMP_EXPR, subtypes.COMP_EXPR_START
             }),
             (':', {subtypes.COMP_EXPR}),
             ('c', {subtypes.DICTIONARY_VALUE, subtypes.COMP_EXPR}),
