@@ -118,8 +118,9 @@ class RunMainTest(yapf_test_helper.YAPFTest):
                 yapf.run_main()
               self.assertEqual(raised.exception.code, 1)
               self.assertEqual(out.getvalue(), '')
-              self.assertIn(missing1, err.getvalue())
-              self.assertIn(missing2, err.getvalue())
+              self.assertEqual(
+                  err.getvalue(), 'yapf: input paths do not exist: %s, %s\n' %
+                  (missing1, missing2))
           with open(existing) as fd:
             self.assertEqual(fd.read(), 'a=1\n')
 

@@ -235,6 +235,23 @@ class GetCommandLineFilesTest(yapf_test_helper.YAPFTest):
                                            recursive=True,
                                            exclude=None), [file1, file2])
 
+  def test_missing_files_with_exclude(self):
+    tdir = self._make_test_dir('test1')
+    existing = os.path.join(tdir, 'exists.py')
+    missing1 = os.path.join(tdir, 'missing.py')
+    missing2 = os.path.join(tdir, 'missing file.py')
+    excluded = os.path.join(tdir, 'excluded.py')
+    _touch_files([existing])
+
+    with self.assertRaises(errors.YapfError) as raised:
+      file_resources.GetCommandLineFiles(
+          [existing, missing1, excluded, missing2],
+          recursive=False,
+          exclude=['*excluded.py'])
+    self.assertEqual(
+        str(raised.exception),
+        'input paths do not exist: %s, %s' % (missing1, missing2))
+
   def test_nonrecursive_find_in_dir(self):
     tdir1 = self._make_test_dir('test1')
     tdir2 = self._make_test_dir('test1/foo')
