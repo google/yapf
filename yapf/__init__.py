@@ -66,7 +66,7 @@ def main(argv):
     With --diff: zero if there were no changes, non-zero otherwise.
 
   Raises:
-    YapfError: if none of the supplied files were Python files.
+    YapfError: if an input path does not exist or no Python files are matched.
   """
   parser = _BuildParser()
   args = parser.parse_args(argv[1:])
