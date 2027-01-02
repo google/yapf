@@ -789,13 +789,23 @@ class FormatDecisionState(object):
         if last.has_interior_split:
           penalty += style.Get('SPLIT_PENALTY_COMPREHENSION')
 
+        # A split inside a nested comprehension is also a split in its parent.
+        if (style.Get('SPLIT_COMPLEX_COMPREHENSION') and self.comp_stack and
+            (last.has_interior_split or newline)):
+          self.comp_stack[-1].has_interior_split = True
+
         return penalty
 
       if newline:
         top_of_stack.has_interior_split = True
 
-    if (subtypes.COMP_EXPR in current.subtypes and
-        subtypes.COMP_EXPR not in previous.subtypes):
+    if style.Get('SPLIT_COMPLEX_COMPREHENSION'):
+      starts_comprehension = subtypes.COMP_EXPR_START in current.subtypes
+    else:
+      starts_comprehension = (
+          subtypes.COMP_EXPR in current.subtypes and
+          subtypes.COMP_EXPR not in previous.subtypes)
+    if starts_comprehension:
       self.comp_stack.append(object_state.ComprehensionState(current))
       return penalty
 
