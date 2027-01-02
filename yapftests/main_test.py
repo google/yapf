@@ -14,7 +14,12 @@
 # limitations under the License.
 """Tests for yapf.__init__.main."""
 
+import codecs
+import json
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import contextmanager
 from io import StringIO
@@ -70,7 +75,7 @@ def patched_input(code):
   """Monkey patch code as though it were coming from stdin."""
 
   def lines():
-    for line in code.splitlines():
+    for line in code.splitlines(keepends=True):
       yield line
     raise EOFError()
 
@@ -128,6 +133,97 @@ class MainTest(yapf_test_helper.YAPFTest):
       with captured_output() as (_, _):
         with self.assertRaisesRegex(yapf.errors.YapfError, 'unexpected indent'):
           yapf.main([])
+
+  def _CheckBufferedStdin(self, source, expected, env=None):
+    wrapper = ('import json, sys, yapf; '
+               'header = sys.stdin.readline(); '
+               'encoding = sys.stdin.encoding; '
+               'status = yapf.main(["yapf", "--style=pep8"]); '
+               'print(json.dumps([header, status, sys.stdin.closed, '
+               'encoding, sys.stdin.encoding]), file=sys.stderr)')
+    result = subprocess.run([sys.executable, '-c', wrapper],
+                            input=source,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            env=env,
+                            timeout=10)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(result.stdout, expected)
+    header, status, closed, before, after = json.loads(result.stderr)
+    self.assertEqual(header, 'header\n')
+    self.assertEqual(status, 0)
+    self.assertFalse(closed)
+    self.assertEqual(before, after)
+    return before
+
+  def testBufferedStdinAfterHeader(self):
+    self._CheckBufferedStdin(b'header\nx=1\ny=2\n', b'x = 1\ny = 2\n')
+
+  def testBufferedStdinWithCallerEncoding(self):
+    env = dict(os.environ, PYTHONIOENCODING='latin-1')
+    encoding = self._CheckBufferedStdin("header\ntext='é'\n".encode('latin-1'),
+                                        "text = 'é'\n".encode('utf-8'), env)
+    self.assertEqual(
+        codecs.lookup(encoding).name,
+        codecs.lookup('latin-1').name)
+
+  def testStdinCliUsesUtf8(self):
+    env = dict(os.environ, PYTHONIOENCODING='ascii:strict')
+    result = subprocess.run([sys.executable, '-m', 'yapf', '--style=pep8'],
+                            input="text='é'\n".encode('utf-8'),
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            env=env,
+                            timeout=10)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(result.stdout, "text = 'é'\n".encode('utf-8'))
+
+  def testStdinCliEmptyAndTrailingWhitespace(self):
+    for source, expected in ((b'', b'\n'), (b'x=1', b'x = 1\n'),
+                             (b'\xef\xbb\xbfx=1\r\ny=2\r\n', b'x = 1\ny = 2\n'),
+                             (b'x="""line  \nnext"""\n',
+                              b'x = """line  \nnext"""\n')):
+      with self.subTest(source=source):
+        result = subprocess.run([sys.executable, '-m', 'yapf', '--style=pep8'],
+                                input=source,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE,
+                                timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, expected)
+
+  def testRunMainDoesNotReconfigureStdinOutsideStdinMode(self):
+    code = (
+        'import json, sys, yapf\n'
+        'before = sys.stdin.encoding\n'
+        'try:\n'
+        '  yapf.run_main()\n'
+        'except SystemExit as exc:\n'
+        '  status = exc.code\n'
+        'sys.stderr.write(json.dumps([status, before, sys.stdin.encoding]))\n')
+    env = dict(os.environ, PYTHONIOENCODING='latin-1')
+    with tempfile.TemporaryDirectory() as tempdir:
+      filename = os.path.join(tempdir, 'input.py')
+      with open(filename, 'w', encoding='utf-8') as f:
+        f.write('x=1\n')
+      for args in (['--help'], ['--style-help'], [filename]):
+        with self.subTest(args=args):
+          result = subprocess.run(
+              [sys.executable, '-c', code, '--style=pep8'] + args,
+              input=b'',
+              stdout=subprocess.PIPE,
+              stderr=subprocess.PIPE,
+              env=env,
+              timeout=10)
+          self.assertEqual(result.returncode, 0, result.stderr)
+          status, before, after = json.loads(result.stderr)
+          self.assertEqual(status, 0)
+          self.assertEqual(
+              codecs.lookup(before).name,
+              codecs.lookup('latin-1').name)
+          self.assertEqual(before, after)
+          if args == [filename]:
+            self.assertEqual(result.stdout, b'x = 1\n')
 
   def testHelp(self):
     with captured_output() as (out, _):

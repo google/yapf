@@ -41,8 +41,10 @@ from yapf.yapflib import yapf_api
 
 
 def _raw_input():
-  wrapper = io.TextIOWrapper(sys.stdin.buffer, encoding='utf-8')
-  return wrapper.buffer.raw.readall().decode('utf-8')
+  line = sys.stdin.readline()
+  if not line:
+    raise EOFError()
+  return line
 
 
 def _removeBOM(source):
@@ -68,6 +70,10 @@ def main(argv):
   Raises:
     YapfError: if none of the supplied files were Python files.
   """
+  return _Main(argv, reconfigure_stdin=False)
+
+
+def _Main(argv, reconfigure_stdin=False):
   parser = _BuildParser()
   args = parser.parse_args(argv[1:])
   style_config = args.style
@@ -86,6 +92,14 @@ def main(argv):
       parser.error('cannot use --in-place or --diff flags when reading '
                    'from stdin')
 
+    if (reconfigure_stdin and sys.stdin is sys.__stdin__ and
+        isinstance(sys.stdin, io.TextIOWrapper) and not sys.stdin.closed):
+      try:
+        sys.stdin.reconfigure(encoding='utf-8', errors='strict')
+      except io.UnsupportedOperation:
+        # If stdin was already read, retain its existing decoder and buffer.
+        pass
+
     original_source = []
     while True:
       # Test that sys.stdin has the "closed" attribute. When using pytest, it
@@ -93,10 +107,8 @@ def main(argv):
       if hasattr(sys.stdin, 'closed') and sys.stdin.closed:
         break
       try:
-        # Use 'raw_input' instead of 'sys.stdin.read', because otherwise the
-        # user will need to hit 'Ctrl-D' more than once if they're inputting
-        # the program by hand. 'raw_input' throws an EOFError exception if
-        # 'Ctrl-D' is pressed, which makes it easy to bail out of this loop.
+        # Read through the caller's text stream to retain buffered characters.
+        # Stop at EOF without closing the stream or discarding its encoding.
         original_source.append(_raw_input())
       except EOFError:
         break
@@ -106,12 +118,11 @@ def main(argv):
     if style_config is None and not args.no_local_style:
       style_config = file_resources.GetDefaultStyleForDir(os.getcwd())
 
-    source = [line.rstrip() for line in original_source]
-    source[0] = _removeBOM(source[0])
+    source = _removeBOM(''.join(original_source).rstrip())
 
     try:
       reformatted_source, _ = yapf_api.FormatCode(
-          str('\n'.join(source).replace('\r\n', '\n') + '\n'),
+          str(source.replace('\r\n', '\n') + '\n'),
           filename='<stdin>',
           style_config=style_config,
           lines=lines)
@@ -373,8 +384,10 @@ def _BuildParser():
 
 
 def run_main():  # pylint: disable=invalid-name
+  # The command-line entry point accepts UTF-8 source on stdin even on systems
+  # where the default text encoding differs. Unlike main(), it owns its stdin.
   try:
-    sys.exit(main(sys.argv))
+    sys.exit(_Main(sys.argv, reconfigure_stdin=True))
   except errors.YapfError as e:
     sys.stderr.write('yapf: ' + str(e) + '\n')
     sys.exit(1)
