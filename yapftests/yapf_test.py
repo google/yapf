@@ -50,6 +50,11 @@ class FormatCodeTest(yapf_test_helper.YAPFTest):
     """)
     self._Check(unformatted_code, unformatted_code)
 
+  def testContinuedDictionaryValue(self):
+    source = "d = {'a': \\\n    x}\n"
+    formatted, _ = yapf_api.FormatCode(source, style_config='google')
+    self.assertCodeEqual(source, formatted)
+
   def testNoEndingNewline(self):
     unformatted_code = textwrap.dedent("""\
         if True:
